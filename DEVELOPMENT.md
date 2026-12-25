@@ -187,10 +187,17 @@ npm run release-key
 1. Увеличить `version` в `Cargo.toml` в корне проекта, например `0.1.0` до `0.1.1`.
 2. Написать в `release-notes.txt`, что нового: этот текст увидят игроки.
 3. Собрать и подписать: `npm run release`.
-4. В панели Supabase открыть Storage, хранилище `updates`, загрузить из папки `release` сначала файл `.update`, потом `latest.json` и `LDRUGT-setup.exe` с заменой прежних. Последний файл это установщик для новых игроков, ссылка на него не меняется.
+4. В файле `github/RELEASE.md` поменять версию, список нового и контрольную сумму `release/LDRUGT-setup.exe`. Если менялись библиотеки, заново собрать лицензии: `python scripts/licenses.py github/THIRD-PARTY-LICENSES.txt`.
+5. Сохранить изменения в git и отправить на GitHub.
+6. Создать выпуск с тремя файлами из папки `release`. Программа `gh` публикует его, только когда все файлы загружены:
 
-5. На GitHub создать новый выпуск в разделе Releases: текст взять из `github/RELEASE.md`, приложить `release/LDRUGT-setup.exe`. В файле `github/RELEASE.md` перед этим поменять версию, список нового и контрольную сумму.
-6. Если менялись библиотеки, заново собрать лицензии: `python scripts/licenses.py github/THIRD-PARTY-LICENSES.txt`.
+```powershell
+gh release create v0.1.5 release/LDRUGT-0.1.5.update release/latest.json release/LDRUGT-setup.exe --title "LDRUGT 0.1.5" --notes-file github/RELEASE.md --latest
+```
+
+После этого окно «Вышло обновление» появится у всех. Выпуск без `latest.json` программа не заметит, а пробный (pre-release) игрокам не предлагается.
+
+**Supabase.** Версии до 0.1.3 включительно ищут обновления в хранилище `updates`. Там должны остаться файлы 0.1.4: с неё программа переходит на GitHub. Удалять и заменять их больше не нужно.
 
 Для проверок есть переменная `UGT_UPDATES`: другой адрес обновлений. Подпись при этом нужна настоящая.
 

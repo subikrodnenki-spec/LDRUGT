@@ -1,7 +1,7 @@
 //! Выпуск обновления. Нужен только разработчику LDRUGT.
 //!
 //! - `ldrugt-release key`: один раз создаёт тайный ключ;
-//! - `ldrugt-release pack`: готовит файлы для сервера из собранной программы.
+//! - `ldrugt-release pack`: готовит файлы для GitHub из собранной программы.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -19,8 +19,6 @@ const KEY_LOCATION: &str = "release-key-location.txt";
 const PROGRAM: &str = "target/release/LDRUGT.exe";
 /// Установщик для новых игроков. Имя без версии, чтобы ссылка на него не менялась.
 const INSTALLER: &str = "LDRUGT-setup.exe";
-/// Бесплатный Supabase не принимает файлы больше.
-const MAX_UPLOAD: u64 = 50 * 1024 * 1024;
 const NOTES: &str = "release-notes.txt";
 const FOLDER: &str = "release";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -130,9 +128,6 @@ fn prepare() -> Result<(), Box<dyn Error>> {
         .into());
     }
     let packed = pack(&program)?;
-    if packed.len().max(installer.len()) as u64 > MAX_UPLOAD {
-        return Err("файлы получились больше 50 МБ: Supabase их не примет".into());
-    }
     let release = Release {
         version: VERSION.to_owned(),
         notes,
@@ -151,8 +146,7 @@ fn prepare() -> Result<(), Box<dyn Error>> {
     println!("1. {}", release.file);
     println!("2. {LATEST}");
     println!("3. {INSTALLER}, его скачивают новые игроки");
-    println!("Загрузите их в Supabase: Storage, хранилище updates. Именно в таком порядке.");
-    println!("Файлы {LATEST} и {INSTALLER} заменяют прежние.");
+    println!("Приложите все три к новому выпуску на GitHub и только потом публикуйте его.");
     Ok(())
 }
 

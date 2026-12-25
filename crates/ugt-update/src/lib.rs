@@ -1,9 +1,9 @@
 //! Обновление самой программы.
 //!
-//! На сервере лежат два файла: `latest.json` с описанием последней версии и
+//! К выпуску на GitHub приложены два файла: `latest.json` с описанием версии и
 //! сама программа в сжатом виде. Описание подписано тайным ключом разработчика, а
 //! в нём записана сумма файла. Поэтому подменить обновление нельзя, даже если
-//! кто-то получит доступ к серверу.
+//! кто-то получит доступ к странице выпусков.
 
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -26,8 +26,9 @@ use ugt_download::{DownloadError, Source, download};
 
 /// Открытая половина ключа разработчика. Пока файл пустой, обновления выключены.
 const PUBLIC_KEY: &str = include_str!("../public-key.txt");
-/// Где лежат обновления: хранилище того же сервера, что и у каталога.
-const ADDRESS: &str = "https://wnbmjvrbjdtmanyujidh.supabase.co/storage/v1/object/public/updates";
+/// Файлы последнего выпуска на GitHub. Версии до 0.1.3 включительно ищут
+/// обновления в Supabase, поэтому там навсегда остаётся 0.1.4.
+const ADDRESS: &str = "https://github.com/subikrodnenki-spec/LDRUGT/releases/latest/download";
 
 pub const LATEST: &str = "latest.json";
 /// Подпись не подойдёт ни к чему, кроме обновления.
@@ -180,8 +181,8 @@ impl Updates {
             })?;
         match response.status().as_u16() {
             200 => {}
-            // Так хранилище отвечает, когда файла нет.
-            400 | 404 => return Ok(None),
+            // Выпусков ещё нет, или к последнему не приложено описание.
+            404 => return Ok(None),
             status => {
                 tracing::info!(status, "сервер обновлений отказал");
                 return Err(UpdateError::Offline);
@@ -326,7 +327,7 @@ mod tests {
                 };
                 let _ = match answer {
                     Some(bytes) => request.respond(Response::from_data(bytes)),
-                    None => request.respond(Response::from_string("нет").with_status_code(400)),
+                    None => request.respond(Response::from_string("нет").with_status_code(404)),
                 };
             }
         });
