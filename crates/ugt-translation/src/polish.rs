@@ -1,7 +1,9 @@
 //! Подготовка фразы для модели и мелкие исправления после неё.
 
+use crate::shout;
+
 /// Слова меню, которые модель без контекста переводит неверно.
-const COMMON: [(&str, &str); 98] = [
+const COMMON: [(&str, &str); 102] = [
     ("about", "Об игре"),
     ("apply", "Применить"),
     ("attack", "Атака"),
@@ -67,6 +69,10 @@ const COMMON: [(&str, &str); 98] = [
     ("pause", "Пауза"),
     ("paused", "Пауза"),
     ("play", "Играть"),
+    ("press any button", "Нажмите любую кнопку"),
+    ("press any button to continue", "Нажмите любую кнопку"),
+    ("press any key", "Нажмите любую клавишу"),
+    ("press any key to continue", "Нажмите любую клавишу"),
     ("previous", "Назад"),
     ("protagonist", "Главный герой"),
     ("q.load", "Б.загр"),
@@ -133,17 +139,11 @@ fn spaced_word(source: &str) -> Option<String> {
 
 /// Приводит фразу к виду, на котором обучена модель.
 pub fn prepare(source: &str) -> String {
-    let text = source
+    source
         .replace(['’', '‘'], "'")
         .replace(['“', '”'], "\"")
         .replace('…', "...")
-        .replace(" & ", " and ");
-    if is_shouting(&text) {
-        let lower = text.to_lowercase();
-        with_first_letter(&lower, true)
-    } else {
-        text
-    }
+        .replace(" & ", " and ")
 }
 
 /// Возвращает переводу конец и регистр оригинала.
@@ -167,7 +167,7 @@ pub fn match_source(source: &str, translation: &str) -> String {
     if body.is_empty() {
         return String::new();
     }
-    let mut result = if is_shouting(source) {
+    let mut result = if shout::is_shout(source) {
         body.to_uppercase()
     } else {
         match source.chars().next() {
@@ -177,14 +177,6 @@ pub fn match_source(source: &str, translation: &str) -> String {
     };
     result.push_str(&source[source.trim_end_matches(ENDS).len()..]);
     result
-}
-
-/// Фраза целиком заглавными. Короткие сокращения вроде HP не считаются.
-fn is_shouting(text: &str) -> bool {
-    !text.chars().any(char::is_lowercase)
-        && text
-            .split(|c: char| !c.is_alphabetic())
-            .any(|word| word.chars().count() >= 4)
 }
 
 fn with_first_letter(text: &str, upper: bool) -> String {
@@ -222,6 +214,10 @@ mod tests {
         assert_eq!(common("Yes!").as_deref(), Some("Да!"));
         assert_eq!(common("no").as_deref(), Some("нет"));
         assert_eq!(common("Yes sir"), None);
+        assert_eq!(
+            common("PRESS ANY KEY...").as_deref(),
+            Some("НАЖМИТЕ ЛЮБУЮ КЛАВИШУ...")
+        );
         assert_eq!(common("Y E S").as_deref(), Some("Д А"));
         assert_eq!(common("C L O S E").as_deref(), Some("З А К Р Ы Т Ь"));
         assert_eq!(common("A B"), None);
@@ -230,7 +226,6 @@ mod tests {
     #[test]
     fn input_is_normalized_for_the_model() {
         assert_eq!(prepare("I’m “fine”…"), "I'm \"fine\"...");
-        assert_eq!(prepare("GAME OVER!"), "Game over!");
         assert_eq!(prepare("HP"), "HP");
         assert_eq!(prepare("Fitness & Charm"), "Fitness and Charm");
     }

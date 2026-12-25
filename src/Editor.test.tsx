@@ -232,6 +232,28 @@ test("новое слово показывает строки, которые е
   await waitFor(() => expect(retranslate).toHaveBeenCalledWith({ id: "1", strings: ["a", "b"] }));
 });
 
+test("слово, которое нашла программа, можно исправить", async () => {
+  const save = vi.fn((_: unknown) => ({ drafts: [], reviewed: 0 }));
+  const found = { id: "t", source: "Vault", translation: "Свод", note: null, common: false, found: true };
+  mockCommands({
+    get_strings: () => pageOf([row("a", "Vault")]),
+    get_glossary: () => ({ terms: [found], characters: [] }),
+    save_term: save,
+  });
+  openEditor();
+
+  fireEvent.click(await screen.findByRole("button", { name: "Словарь" }));
+  expect(await screen.findByText("Нашла программа")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Изменить Vault" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "На русском" }), {
+    target: { value: "Хранилище" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Сохранить слово" }));
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith({ id: "1", term: { ...found, translation: "Хранилище" } }),
+  );
+});
+
 test("пол персонажа можно исправить", async () => {
   const save = vi.fn((_: unknown) => ({ drafts: [], reviewed: 0 }));
   mockCommands({

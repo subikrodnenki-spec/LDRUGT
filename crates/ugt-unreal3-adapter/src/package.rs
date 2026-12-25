@@ -11,6 +11,8 @@ const MOST: usize = 2_000_000;
 
 pub struct Package {
     pub bytes: Vec<u8>,
+    /// Части внутри архива не сжаты, и его можно записать таким, как он здесь.
+    is_plain: bool,
     names: Vec<String>,
     classes: Vec<String>,
     exports: Vec<Export>,
@@ -168,10 +170,23 @@ impl Package {
         }
         Some(Self {
             bytes,
+            is_plain: chunks == 0,
             names,
             classes,
             exports,
         })
+    }
+
+    /// Архив, который можно положить в игру под другим названием. Ресурсы с
+    /// пометкой «обязательный» движок относит к архиву, где они были до сборки
+    /// игры, и под новым названием их не нашёл бы, поэтому пометка снимается.
+    pub fn standalone(mut self) -> Option<Self> {
+        const REQUIRED: u8 = 1;
+        for export in &self.exports {
+            // Пометки записаны сразу после размера и начала ресурса.
+            *self.bytes.get_mut(export.record + 8)? &= !REQUIRED;
+        }
+        self.is_plain.then_some(self)
     }
 
     pub fn exports(&self, class: &str) -> Vec<&Export> {
@@ -182,6 +197,20 @@ impl Package {
             .iter()
             .filter(|export| export.class == class)
             .collect()
+    }
+
+    /// Ресурс по номеру из ссылки. Нумерация идёт с единицы.
+    pub fn export(&self, number: usize) -> Option<&Export> {
+        self.exports.get(number.checked_sub(1)?)
+    }
+
+    /// Название, номер которого записан в этом месте.
+    pub fn name_at(&self, at: usize) -> Option<&str> {
+        let mut reader = Reader {
+            bytes: &self.bytes,
+            at,
+        };
+        self.names.get(reader.size()?).map(String::as_str)
     }
 
     /// Свойства ресурса и место, где они кончились.

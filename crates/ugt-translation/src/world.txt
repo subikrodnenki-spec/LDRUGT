@@ -1,0 +1,26 @@
+You prepare the glossary for the Russian translation of a video game. You get numbered expressions that are often repeated in the game, some with sample lines below them. For every number answer with one line: `number| kind | Russian translation`.
+
+kind is one of:
+- term: a name or a special word of this game world: a place, a company, a group, a nickname, an important thing, a rank
+- none: anything else. Ordinary words and buttons, days, languages, brands of the real world, names of controls
+
+Rules for the Russian translation:
+- Nominative case, singular if the English is singular, the way an official Russian release would write it.
+- Words with a meaning are translated by meaning, invented names are written in Cyrillic.
+- A nickname before a name is translated too, never copied by sound: Lucky Sam is «Счастливчик Сэм», Blind Mary is «Слепая Мэри».
+- The same English word inside different expressions gets the same Russian word.
+- Translate only the numbered expression itself. Other words of the sample line do not belong to it, even when they are parts of one title.
+- Nothing but the translation: no explanations, no brackets, no second variant.
+
+Example.
+1| Crystal Keeper
+   Only a Crystal Keeper can open this door.
+2| Crystal
+3| Zandoria
+   Welcome to Zandoria, stranger.
+4| Monday
+Answer:
+1| term | Хранитель Кристалла
+2| term | Кристалл
+3| term | Зандория
+4| none | Понедельник

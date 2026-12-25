@@ -161,6 +161,10 @@ pub trait TextAdapter: Send + Sync {
         &[]
     }
 
+    /// Приводит настройки игрока в соответствие с файлами игры. Вызывается после
+    /// установки перевода и после возврата оригинала.
+    fn settle(&self, _root: &Path) {}
+
     /// Имя того, кто произносит строку, если это известно.
     fn speaker<'a>(&self, _string: &'a SourceString) -> Option<&'a str> {
         None

@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::braces;
+
 static MARKUP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"\\[A-Za-z]+(?:\[[^\]\n]*\]|<[^>\n]*>)?", // \c[6], \N[1], \G, \say[key]
@@ -29,13 +31,19 @@ pub enum Piece<'a> {
 pub fn split(text: &str) -> Vec<Piece<'_>> {
     let mut pieces = Vec::new();
     let mut end = 0;
-    while let Some(found) = MARKUP.find_at(text, end) {
+    let mut from = 0;
+    while let Some(found) = MARKUP.find_at(text, from) {
+        if braces::are_text(text, found.as_str()) {
+            from = found.end();
+            continue;
+        }
         if found.start() > end {
             pieces.push(Piece::Text(&text[end..found.start()]));
         }
         let markup = without_next_word(found.as_str());
         pieces.push(Piece::Markup(markup));
         end = found.start() + markup.len();
+        from = end;
     }
     if end < text.len() {
         pieces.push(Piece::Text(&text[end..]));

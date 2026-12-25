@@ -13,6 +13,11 @@ interface Props {
   onRetranslate: (strings: string[]) => void;
 }
 
+const status = (term: Term) => {
+  if (term.found) return "Нашла программа";
+  return term.common ? "Для всех игр" : "Для этой игры";
+};
+
 /** Слова, которые нужно всегда переводить одинаково. */
 export function Glossary({ gameId, busy, onRetranslate }: Props) {
   const glossary = useQuery(gameId, () => getGlossary(gameId));
@@ -44,7 +49,8 @@ export function Glossary({ gameId, busy, onRetranslate }: Props) {
     <section className="words" aria-label="Словарь">
       <p>
         Названия и слова, которые нужно всегда переводить одинаково. Перевод пишите в начальной
-        форме: «зелье». Падежи модель поставит сама, а строки, где слова нет, LDRUGT отметит.
+        форме: «зелье». Падежи модель поставит сама, а строки, где слова нет, LDRUGT отметит. Слова с
+        пометкой «Нашла программа» LDRUGT подобрал сам: если перевод не нравится, измените его.
       </p>
       <form
         className="word-form"
@@ -111,7 +117,7 @@ export function Glossary({ gameId, busy, onRetranslate }: Props) {
           <li key={term.id}>
             <span>{term.source}</span>
             <span>{term.translation ?? <em>не переводится</em>}</span>
-            <span className="row-status">{term.common ? "Для всех игр" : "Для этой игры"}</span>
+            <span className="row-status">{status(term)}</span>
             <button type="button" onClick={() => setEditing(term)} aria-label={`Изменить ${term.source}`}>
               Изменить
             </button>

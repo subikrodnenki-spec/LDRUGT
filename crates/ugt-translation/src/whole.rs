@@ -11,9 +11,12 @@ use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
 use std::thread;
 use std::time::Duration;
 
+use ugt_core::Term;
+
 use crate::lines::{self, History, LineRequest, Previous};
+use crate::shout::{self, Names};
 use crate::{
-    Checker, Issue, Line, LineProvider, Translated, TranslationError, Wish, gender, rules,
+    Checker, Issue, Line, LineProvider, Translated, TranslationError, Wish, gender, rules, world,
 };
 
 /// Просьб в одном куске. Длинный кусок лучше держит нить разговора, но в конце
@@ -46,6 +49,7 @@ pub struct Work<'a> {
     pub game: &'a str,
     pub checker: Checker<'a>,
     pub lines: &'a [Line<'a>],
+    pub names: &'a Names,
     pub history: &'a RwLock<History>,
 }
 
@@ -73,6 +77,33 @@ pub struct Outcome {
 }
 
 impl Work<'_> {
+    /// Переводит строки, а те, что остались на английском, спрашивает ещё раз.
+    /// Рядом с ними тогда стоят другие строки, и обычно этого хватает. Отметки
+    /// ждать нельзя: `Crawling Man` не отличить от имени, которое так и пишут.
+    pub fn run_twice(
+        &self,
+        wanted: &[usize],
+        ready: &mut dyn FnMut(Vec<(usize, Translated)>) -> Wish,
+    ) -> Result<Outcome, TranslationError> {
+        let mut again = Vec::new();
+        let first = self.run(wanted, &mut |mut batch| {
+            batch.retain(|(index, translated)| {
+                let is_left = translated.text == self.lines[*index].text;
+                if is_left {
+                    again.push(*index);
+                }
+                !is_left
+            });
+            ready(batch)
+        })?;
+        again.extend(&first.failed);
+        if first.wish != Wish::Continue || again.is_empty() {
+            return Ok(first);
+        }
+        again.sort_unstable();
+        self.run(&again, ready)
+    }
+
     /// Переводит строки с номерами `wanted`. `ready` получает переводы по мере
     /// готовности и говорит, продолжать ли.
     pub fn run(
@@ -263,7 +294,7 @@ impl Shared<'_> {
         if let Some(long) = first.as_ref().filter(|_| way == Way::Shorter) {
             let source = self.work.lines[index].text;
             let limits = &self.work.checker.rules.length;
-            request.rejected = vec![Some(lines::show_with(source, &long.text))];
+            request.rejected = vec![Some(self.show_translation(source, &long.text))];
             request.at_most = Some(rules::longest_allowed(limits, source));
         }
         let answer = self.ask(&request)?.pop().unwrap_or_default();
@@ -314,9 +345,16 @@ impl Shared<'_> {
             let repaired = lines::repair_breaks(line.text, answer).filter(|_| repair)?;
             lines::accept(line.text, &repaired)
         })?;
-        let text = gender::fix_names(line.text, &text, self.work.checker.cast);
-        let issue = self.work.checker.issue(line.text, line.speaker, &text);
+        // Проверки понимают только обычные буквы, поэтому заглавные в конце.
+        let source = self.work.names.quiet(line.text);
+        let text = gender::fix_names(&source, &text, self.work.checker.cast);
+        let issue = self.work.checker.issue(&source, line.speaker, &text);
+        let text = shout::raise(line.text, text);
         Some(Translated { text, issue })
+    }
+
+    fn show_translation(&self, source: &str, translation: &str) -> String {
+        lines::show_translation(source, translation, self.work.names)
     }
 
     fn remember(&self, ready: &[(usize, Translated)]) {
@@ -336,7 +374,10 @@ impl Shared<'_> {
 
     fn request(&self, group: &[usize], way: Way) -> LineRequest {
         let all = self.work.lines;
-        let shown: Vec<String> = group.iter().map(|i| lines::show(all[*i].text)).collect();
+        let shown: Vec<String> = group
+            .iter()
+            .map(|index| lines::show(&self.work.names.quiet(all[*index].text)))
+            .collect();
         let before = match group.first() {
             Some(first) if way != Way::Alone => self.before(*first),
             _ => Vec::new(),
@@ -346,7 +387,7 @@ impl Shared<'_> {
                 .history
                 .read()
                 .unwrap_or_else(PoisonError::into_inner)
-                .relevant(&shown, before.is_empty())
+                .relevant(&shown, before.is_empty(), self.work.names)
                 .into_iter()
                 .filter(|(source, _)| before.iter().all(|known| known.source != *source))
                 .collect()
@@ -376,15 +417,13 @@ impl Shared<'_> {
                 .filter(|character| is_near(&character.name))
                 .cloned()
                 .collect(),
-            terms: rules::terms_in(&self.work.checker.rules.terms, &shown.join("\n"))
-                .into_iter()
-                .cloned()
-                .collect(),
+            terms: self.terms(&shown.join("\n")),
             rejected: group
                 .iter()
                 .map(|index| {
                     let line = &all[*index];
-                    line.rejected.map(|text| lines::show_with(line.text, text))
+                    line.rejected
+                        .map(|text| self.show_translation(line.text, text))
                 })
                 .collect(),
             at_most: None,
@@ -394,6 +433,14 @@ impl Shared<'_> {
             lines: shown,
             careful: way != Way::Full,
         }
+    }
+
+    /// Слова пользователя, а за ними найденные программой.
+    fn terms(&self, text: &str) -> Vec<Term> {
+        let rules = self.work.checker.rules;
+        let own = rules::terms_in(&rules.terms, text);
+        let found = world::hints(&rules.found, &own, text);
+        own.into_iter().chain(found).cloned().collect()
     }
 
     /// Несколько строк той же сцены перед этой, с переводом, если он уже есть.
@@ -414,7 +461,7 @@ impl Shared<'_> {
             })
             .map(|(index, line)| {
                 let translation = line.known.or(self.done[index].get().map(String::as_str));
-                lines::show_pair(line.text, translation)
+                lines::show_pair(line.text, translation, self.work.names)
             })
             .collect();
         before.reverse();

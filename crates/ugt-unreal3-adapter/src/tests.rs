@@ -292,3 +292,37 @@ fn unsuitable_games_are_refused_with_a_reason() {
         None
     );
 }
+
+/// Borderlands 2 с изменённым архивом из своего списка не запускается.
+#[test]
+fn archive_checked_by_the_game_is_left_alone() {
+    let dir = game();
+    let mut program = b"MZ\x01\x02other.upk\0".to_vec();
+    program.extend([7; 20]);
+    program.extend(b"ui_fonts.upk\0");
+    program.extend([9; 20]);
+    write(dir.path(), "Binaries/Win32/Hero.exe", &program);
+    let found = inspect(dir.path());
+    assert_eq!(found.blocker, None, "шрифт есть в меню");
+    assert!(
+        !found
+            .text_files
+            .iter()
+            .any(|(_, format)| *format == TextFormat::UnrealFonts)
+    );
+}
+
+/// С этой пометкой Borderlands 2 искала шрифт в прежнем архиве и не рисовала
+/// субтитры вовсе.
+#[test]
+fn archive_with_a_new_name_keeps_its_own_resources() {
+    let plain = package(&[(0, 5, drawn_font(false)), (1, 8, movie())]);
+    let place = |bytes: &[u8]| {
+        let package = Package::parse(bytes.to_vec()).expect("архив читается");
+        package.exports("Font")[0].record + 8
+    };
+    let mut required = plain.clone();
+    required[place(&plain)] = 1;
+    let changed = Package::parse(lzo::pack(&required)).and_then(Package::standalone);
+    assert_eq!(changed.expect("архив читается").bytes, plain);
+}

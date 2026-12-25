@@ -115,6 +115,7 @@ fn term(source: &str, translation: Option<&str>) -> TermRow {
         translation: translation.map(str::to_owned),
         note: None,
         common: false,
+        found: false,
     }
 }
 

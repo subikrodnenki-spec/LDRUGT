@@ -7,7 +7,8 @@ use ugt_core::{Character, Gender, Term};
 
 use crate::colors::Colors;
 use crate::pauses::Pauses;
-use crate::{Issue, Line, check, markup};
+use crate::shout::Names;
+use crate::{Issue, Line, braces, check, markup};
 
 /// Строки, которые переводятся вместе: они помогают понять друг друга.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -96,7 +97,12 @@ impl History {
     }
 
     /// Строки, где больше всего общих слов, и, если нужно, несколько последних.
-    pub fn relevant(&self, lines: &[String], with_recent: bool) -> Vec<(String, String)> {
+    pub fn relevant(
+        &self,
+        lines: &[String],
+        with_recent: bool,
+        names: &Names,
+    ) -> Vec<(String, String)> {
         let wanted: HashSet<String> = lines.iter().flat_map(|line| words(line)).collect();
         let recent = if with_recent { RECENT } else { 0 };
         let recent = self.pairs.len().saturating_sub(recent);
@@ -104,7 +110,10 @@ impl History {
             .pairs
             .iter()
             .enumerate()
-            .filter(|(_, known)| known.is_short && !lines.contains(&known.source))
+            .filter(|(_, known)| {
+                let is_wanted = |line: &String| *line == names.quiet(&known.source);
+                known.is_short && !lines.iter().any(is_wanted)
+            })
             .map(|(index, Known { words, .. })| {
                 let common = words.iter().filter(|word| wanted.contains(*word)).count();
                 // Короткая строка с тем же словом полезнее длинной.
@@ -120,8 +129,8 @@ impl History {
             .map(|(_, index)| {
                 let known = &self.pairs[index];
                 (
-                    show(&known.source),
-                    show_with(&known.source, &known.translation),
+                    show(&names.quiet(&known.source)),
+                    show_translation(&known.source, &known.translation, names),
                 )
             })
             .collect()
@@ -150,15 +159,21 @@ pub fn show(source: &str) -> String {
 
 /// Перевод этой строки: числа в нём те же, что и в показанном оригинале.
 pub fn show_with(source: &str, translation: &str) -> String {
-    let (text, _) = Pauses::hide(&encode(translation));
+    let (text, _) = Pauses::hide(&encode(&braces::hide(translation)));
     let (text, _) = Colors::hide(&text);
     Numbers::new(source).show(&text)
 }
 
-pub fn show_pair(source: &str, translation: Option<&str>) -> Previous {
+/// То же самое, но перевод ЗАГЛАВНЫМИ показывается обычными буквами, как и сама
+/// строка.
+pub fn show_translation(source: &str, translation: &str, names: &Names) -> String {
+    show_with(source, &names.quiet_translation(source, translation))
+}
+
+pub fn show_pair(source: &str, translation: Option<&str>, names: &Names) -> Previous {
     Previous {
-        source: show(source),
-        translation: translation.map(|text| show_with(source, text)),
+        source: show(&names.quiet(source)),
+        translation: translation.map(|text| show_translation(source, text, names)),
     }
 }
 
@@ -269,7 +284,7 @@ fn encode(text: &str) -> String {
 /// Ответ модели в виде строки игры. `None`, если ставить его нельзя.
 pub fn accept(source: &str, answer: &str) -> Option<String> {
     let body = source.trim();
-    let (shown, pauses) = Pauses::hide(&encode(body));
+    let (shown, pauses) = Pauses::hide(&encode(&braces::hide(body)));
     // Проверяется сам ответ: с возвращёнными кодами он уже не выглядел бы пустым.
     if has_lost_line(&shown, answer.trim()) {
         return None;
@@ -284,7 +299,9 @@ pub fn accept(source: &str, answer: &str) -> Option<String> {
         }
         text.push_str(if spaced { line } else { line.trim() });
     }
+    let text = braces::restore(body, text);
     if text.matches('\n').count() != body.matches('\n').count()
+        || braces::count(&text) != braces::count(body)
         || tags(body) != tags(&text)
         || colors(body) != colors(&text)
         || has_invented_numbers(body, &text)
@@ -487,6 +504,18 @@ mod tests {
 
     /// Коды возвращает UGT, поэтому пустой ответ нельзя принять за перевод.
     #[test]
+    fn things_in_braces_are_translated() {
+        let source = r"Find \C[3]{Healing Spray}\C[0].";
+        assert_eq!(show(source), "Find <c3>[Healing Spray]</c3>.");
+        assert_eq!(
+            accept(source, "Найдите <c3>[Лечебный спрей]</c3>.").as_deref(),
+            Some(r"Найдите \C[3]{Лечебный спрей}\C[0].")
+        );
+        assert_eq!(accept(source, "Найдите <c3>спрей</c3>."), None);
+        assert_eq!(accept("Hello, {name}!", "Привет, {имя}!"), None);
+    }
+
+    #[test]
     fn empty_answer_is_not_hidden_by_codes() {
         for (source, wrong) in [
             ("\\et[9]For we are...", ""),
@@ -557,10 +586,10 @@ mod tests {
             history.add(&format!("Nothing alike {index}"), "Ничего похожего");
         }
         let lines = ["Gain <b>5 Shield</b>".to_owned()];
-        let examples = history.relevant(&lines, true);
+        let examples = history.relevant(&lines, true, &Names::default());
         assert_eq!(examples[0].0, "Shield");
         assert_eq!(examples.len(), 1 + RECENT);
-        assert_eq!(history.relevant(&lines, false).len(), 1);
+        assert_eq!(history.relevant(&lines, false, &Names::default()).len(), 1);
     }
 
     #[test]

@@ -85,7 +85,7 @@ impl Drawn {
     }
 }
 
-const LETTER: usize = 21;
+pub const LETTER: usize = 21;
 
 /// `F_Style_14_TUR` и `F_Style` это одно семейство.
 fn family(name: &str) -> &str {
@@ -101,7 +101,7 @@ fn family(name: &str) -> &str {
 }
 
 /// Значки кнопок тоже записаны как шрифт.
-fn is_icons(name: &str) -> bool {
+pub fn is_icons(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     ["icon", "ps3", "ps4", "xbox", "glyph", "button"]
         .iter()

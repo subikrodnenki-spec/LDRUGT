@@ -12,6 +12,7 @@ const LIST: &[M<'static>] = &[
     M::up(include_str!("../migrations/0004_characters.sql")).foreign_key_check(),
     M::up(include_str!("../migrations/0005_edits.sql")).foreign_key_check(),
     M::up(include_str!("../migrations/0006_sharing.sql")).foreign_key_check(),
+    M::up(include_str!("../migrations/0007_found_terms.sql")).foreign_key_check(),
 ];
 
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(LIST);

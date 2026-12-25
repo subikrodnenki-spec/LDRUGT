@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use ugt_core::{
     Backup, BackupFile, Cast, Character, Game, GameId, Installation, JobId, JobState,
     LocalizationStore, Origin, Recalled, ReviewStatus, Rules, ScanReport, SourceString,
-    StorageError, StoredTranslation, StringId, Support, VersionId,
+    StorageError, StoredTranslation, StringId, Support, Term, VersionId,
 };
 use uuid::Uuid;
 
@@ -308,14 +308,20 @@ impl LocalizationStore for Database {
     }
 
     fn rules(&self, game: GameId) -> Result<Rules, StorageError> {
+        let (terms, found) = self.terms(game)?;
         Ok(Rules {
-            terms: self.terms(game)?,
+            terms,
+            found,
             length: self.length_limits()?,
         })
     }
 
     fn save_characters(&self, game: GameId, characters: &[Character]) -> Result<(), StorageError> {
         self.replace_characters(game, characters)
+    }
+
+    fn save_found_terms(&self, game: GameId, terms: &[Term]) -> Result<(), StorageError> {
+        self.replace_found_terms(game, terms)
     }
 
     fn save_translations(

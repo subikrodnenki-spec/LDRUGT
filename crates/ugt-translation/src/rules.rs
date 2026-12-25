@@ -330,6 +330,7 @@ mod tests {
             }],
         };
         let rules = Rules {
+            found: Vec::new(),
             terms: vec![term("Potion", Some("Зелье"))],
             length: LengthLimits::default(),
         };

@@ -431,6 +431,46 @@ fn own_term_of_the_game_beats_the_common_one() {
 }
 
 #[test]
+fn found_words_only_hint_until_the_user_saves_them() {
+    let world = World::new();
+    let database = &world.database;
+    let term = |source: &str, translation: &str| Term {
+        source: source.to_owned(),
+        translation: Some(translation.to_owned()),
+    };
+    let rules = || database.rules(world.game).expect("словарь читается");
+    let find = |terms: &[Term]| {
+        database
+            .save_found_terms(world.game, terms)
+            .expect("слова сохраняются");
+    };
+    find(&[term("Vault", "Свод"), term("Angel", "Ангел")]);
+    assert!(rules().terms.is_empty());
+    assert_eq!(rules().found.len(), 2);
+
+    database
+        .save_term(Some(world.game), None, &term("vault", "Хранилище"), None)
+        .expect("слово сохраняется");
+    assert_eq!(rules().terms, [term("vault", "Хранилище")]);
+    assert_eq!(rules().found, [term("Angel", "Ангел")]);
+
+    find(&[term("Vault", "Склеп"), term("Hyperion", "Гиперион")]);
+    assert_eq!(rules().terms, [term("vault", "Хранилище")]);
+    assert_eq!(rules().found, [term("Hyperion", "Гиперион")]);
+
+    let received = [term("Hyperion", "Гипер"), term("vault", "Подвал")];
+    let added = database
+        .add_terms(world.game, &received)
+        .expect("слова добавляются");
+    assert_eq!(added, 1, "слово пользователя осталось прежним");
+    assert_eq!(
+        rules().terms,
+        [term("Hyperion", "Гипер"), term("vault", "Хранилище")]
+    );
+    assert!(rules().found.is_empty());
+}
+
+#[test]
 fn character_of_the_user_is_kept_when_the_game_is_read_again() {
     let world = World::new();
     let rin = |gender, by_user| Character {

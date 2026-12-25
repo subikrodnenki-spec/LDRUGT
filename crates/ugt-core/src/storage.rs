@@ -4,7 +4,7 @@ use thiserror::Error;
 
 use crate::{
     Backup, Cast, Character, Game, GameId, JobState, Origin, Recalled, ReviewStatus, Rules,
-    ScanReport, SourceString,
+    ScanReport, SourceString, Term,
 };
 
 /// Ошибка хранилища в терминах приложения, без деталей конкретной базы.
@@ -147,6 +147,9 @@ pub trait LocalizationStore: Send + Sync {
 
     /// Запоминает найденных персонажей. Правки пользователя не меняются.
     fn save_characters(&self, game: GameId, characters: &[Character]) -> Result<(), StorageError>;
+
+    /// Запоминает найденные слова мира игры. Слова пользователя не меняются.
+    fn save_found_terms(&self, game: GameId, terms: &[Term]) -> Result<(), StorageError>;
 
     /// Сохраняет переводы. Правки пользователя не меняются.
     fn save_translations(

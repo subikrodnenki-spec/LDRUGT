@@ -140,7 +140,7 @@ pub fn export(
         terms: database
             .glossary(game)?
             .into_iter()
-            .filter(|term| !term.common)
+            .filter(|term| !term.common && !term.found)
             .map(|term| Term {
                 source: term.source,
                 translation: term.translation,

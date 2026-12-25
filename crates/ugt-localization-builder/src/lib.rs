@@ -24,7 +24,7 @@ use ugt_game_scanner::{ScanError, Scanner};
 use ugt_plugin_bridge::{PackageSource, PluginError};
 use ugt_translation::{
     Checker, HISTORY, History, Line, TranslationError, TranslationProvider, Translator, Wish,
-    find_characters,
+    find_characters, find_terms,
 };
 use uuid::Uuid;
 
@@ -187,6 +187,7 @@ impl Localizer<'_> {
             left_alone: ugt_backup::restore(&game.install_path, &backup)?.left_alone,
             kept_loader,
         };
+        self.settle(game.engine, &game.install_path);
         self.store.finish_installation(&installation)?;
         // Рядом с копией мода лежит то, что он сам создал во время игры.
         if restored.left_alone.is_empty() && !plugin::is_plugin(&backup) {
@@ -276,6 +277,12 @@ impl Localizer<'_> {
         Ok(())
     }
 
+    fn settle(&self, engine: Engine, root: &Path) {
+        if let Some((_, adapter)) = self.text_adapters.iter().find(|(own, _)| *own == engine) {
+            adapter.settle(root);
+        }
+    }
+
     fn adapter(&self, report: &ScanReport) -> Result<&dyn TextAdapter, BuildError> {
         self.text_adapters
             .iter()
@@ -362,6 +369,7 @@ impl Localizer<'_> {
         } else if let Some(installed) = &subject.installed {
             self.remove_traces(subject.report.engine, root)?;
             let restored = ugt_backup::restore(root, &installed.backup)?;
+            self.settle(subject.report.engine, root);
             self.store.finish_installation(installed)?;
             if restored.left_alone.is_empty() {
                 ugt_backup::discard(&installed.backup, self.backups);
@@ -404,6 +412,7 @@ impl Localizer<'_> {
             }
             return Err(error.into());
         }
+        self.settle(subject.report.engine, root);
         Ok(())
     }
 
@@ -496,7 +505,6 @@ impl Localizer<'_> {
     ) -> Result<(), BuildError> {
         let game = request.game;
         let best = request.best_model.as_deref();
-        let rules = self.store.rules(game)?;
         let ready = translations.clone();
         let lines: Vec<_> = strings
             .iter()
@@ -508,12 +516,14 @@ impl Localizer<'_> {
                 rejected: None,
             })
             .collect();
-        let cast = self.cast(game, &lines, model)?;
+        let title = self.store.game(game)?.title;
+        let cast = self.cast(game, &title, &lines, model)?;
+        // Читается после поиска слов мира игры: они тоже входят в словарь.
+        let rules = self.store.rules(game)?;
         let mut history = History::default();
         for (source, translation) in self.store.known_translations(game, best, HISTORY)? {
             history.add(&source, &translation);
         }
-        let title = self.store.game(game)?.title;
         let mut translator = Translator::new(model)
             .in_game(&title, history)
             .with_cast(cast)
@@ -525,8 +535,13 @@ impl Localizer<'_> {
             for (index, translated) in batch {
                 let string = &strings[index];
                 let was_edited = patch.edited.get(&string.id);
-                summary.count(translated.issue.is_some() || was_edited.is_some());
-                if translated.text != string.text {
+                let is_same = translated.text == string.text;
+                if is_same && translated.issue.is_some() {
+                    summary.left += 1;
+                } else {
+                    summary.count(translated.issue.is_some() || was_edited.is_some());
+                }
+                if !is_same {
                     translations.insert(string.id.clone(), translated.text.clone());
                     // Непереведённое в память не попадает: в следующий раз будет
                     // ещё одна попытка.
@@ -561,11 +576,12 @@ impl Localizer<'_> {
         failure.map_or(Ok(()), Err)
     }
 
-    /// Кто есть в игре. Ищется заново, когда новых строк много: у обновлённой
+    /// Кто есть в игре и какие слова в ней свои. Ищется заново, когда новых строк много: у обновлённой
     /// игры могли появиться и новые персонажи.
     fn cast(
         &self,
         game: GameId,
+        title: &str,
         lines: &[Line<'_>],
         model: &dyn TranslationProvider,
     ) -> Result<Cast, BuildError> {
@@ -577,9 +593,13 @@ impl Localizer<'_> {
         if new < MANY_NEW_LINES && !known.characters.is_empty() {
             return Ok(known);
         }
-        let characters = find_characters(lines, Some(provider), &AtomicBool::new(false));
+        let stop = AtomicBool::new(false);
+        let characters = find_characters(lines, Some(provider), &stop);
         tracing::info!(count = characters.len(), "персонажи определены");
         self.store.save_characters(game, &characters)?;
+        let terms = find_terms(lines, &characters, title, provider, &stop);
+        tracing::info!(count = terms.len(), "слова мира игры определены");
+        self.store.save_found_terms(game, &terms)?;
         Ok(self.store.cast(game)?)
     }
 

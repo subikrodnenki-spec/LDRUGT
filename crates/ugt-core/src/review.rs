@@ -98,6 +98,9 @@ impl Default for LengthLimits {
 /// Чего пользователь ждёт от перевода игры.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Rules {
+    /// Слова пользователя: перевод без них считается неверным.
     pub terms: Vec<Term>,
+    /// Слова мира игры, которым перевод выбрала программа. Это подсказки.
+    pub found: Vec<Term>,
     pub length: LengthLimits,
 }

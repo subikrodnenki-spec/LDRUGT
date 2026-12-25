@@ -1,17 +1,17 @@
 //! Скорость всего пути с большой моделью и доля строк, которые она переводит
 //! дважды: `cargo run --release -p ugt-model-runtime --example pipeline -- строки.json`.
-//! В файле лежит список троек: текст, сцена и прежний перевод.
+//! В файле лежит список троек: текст, сцена и кто говорит.
 
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use ugt_core::Cast;
+use ugt_core::{Cast, Rules};
 use ugt_model_runtime::{BOOSTER, LlamaModel, ModelPackage, Pace, SMART};
 use ugt_translation::{
     History, Line, LineProvider, LineRequest, TranslationError, TranslationProvider, Translator,
-    Wish, find_characters,
+    Wish, find_characters, find_terms,
 };
 
 /// Модель, которая запоминает, сколько и чего у неё просили.
@@ -63,7 +63,11 @@ impl LineProvider for Counting<'_> {
         length: usize,
         stop: &AtomicBool,
     ) -> Result<String, TranslationError> {
-        self.model.ask(instructions, question, length, stop)
+        let answer = self.model.ask(instructions, question, length, stop)?;
+        if std::env::var_os("SHOW").is_some() {
+            println!("--- {question}--- {answer}\n");
+        }
+        Ok(answer)
     }
 }
 
@@ -74,15 +78,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let take = arguments.next().map_or(Ok(400), |number| number.parse())?;
     let rows: Vec<(String, String, Option<String>)> =
         serde_json::from_str(&std::fs::read_to_string(&file)?)?;
-    let lines: Vec<_> = rows
+    let all: Vec<_> = rows
         .iter()
-        .skip(skip)
-        .take(take)
-        .map(|(text, scene, _)| Line {
+        .map(|(text, scene, speaker)| Line {
             scene,
+            speaker: speaker.as_deref(),
             ..Line::new(text)
         })
         .collect();
+    let lines: Vec<_> = all.iter().skip(skip).take(take).copied().collect();
     let models = [Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models")];
     let package = ModelPackage::find(&models, SMART.name)?;
     let booster = ModelPackage::find(&models, BOOSTER.name).ok();
@@ -93,16 +97,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let started = Instant::now();
-    let characters = find_characters(&lines, model.lines(), &AtomicBool::new(false));
+    let characters = find_characters(&all, model.lines(), &AtomicBool::new(false));
+    let provider = model.lines().ok_or("нужна большая модель")?;
+    let title = std::env::var("GAME").unwrap_or_default();
+    let found = find_terms(&all, &characters, &title, provider, &AtomicBool::new(false));
     let on_cast = started.elapsed();
+    for term in &found {
+        println!(
+            "{} = {}",
+            term.source,
+            term.translation.as_deref().unwrap_or("?")
+        );
+    }
     let started = Instant::now();
     let (mut done, mut marked, mut half) = (0, 0, None);
     let mut texts = vec![String::new(); lines.len()];
     Translator::new(&model)
-        .in_game("Game", History::default())
+        .in_game(&title, History::default())
         .with_cast(Cast {
             hero: None,
             characters,
+        })
+        .with_rules(Rules {
+            found,
+            ..Rules::default()
         })
         .translate_all(&lines, &mut |ready| {
             for (index, line) in ready {

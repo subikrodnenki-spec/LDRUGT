@@ -70,7 +70,7 @@ fn games_survive_reopening_in_missing_folder_with_cyrillic_name() {
         .expect("игра добавляется");
 
     let reopened = Database::open(&path).expect("база открывается снова");
-    assert_eq!(reopened.schema_version(), 6);
+    assert_eq!(reopened.schema_version(), 7);
     assert_eq!(reopened.list_games().expect("список читается"), [added]);
 }
 

@@ -411,6 +411,16 @@ const fn bulk_slots(free_megabytes: Option<u64>, for_nvidia: bool) -> usize {
     }
 }
 
+/// Когда вся модель в видеокарте, остальные потоки процессора только ждут её и
+/// занимают его зря: с двумя скорость та же, а нагрузка втрое меньше. Если
+/// модель поместилась не вся, потоки нужны, и число выбирает сама программа.
+const fn few_threads(free_megabytes: Option<u64>) -> Option<usize> {
+    match free_megabytes {
+        Some(5200..) => Some(2),
+        _ => None,
+    }
+}
+
 /// Сколько мегабайтов свободно в самой просторной видеокарте.
 fn free_memory(program: &Path) -> Option<u64> {
     let output = Command::new(program)
@@ -474,6 +484,9 @@ fn start(
         .stderr(Stdio::null());
     if launch.for_nvidia {
         command.arg("--kv-unified");
+    }
+    if let Some(threads) = few_threads(launch.free_memory) {
+        command.args(["--threads", &threads.to_string()]);
     }
     let mut server = command.spawn().map_err(|error| error.to_string())?;
     if let Err(error) = job.assign_process(server.as_raw_handle() as isize) {
@@ -700,6 +713,9 @@ mod tests {
         assert_eq!(bulk_slots(Some(7140), false), 16);
         assert_eq!(bulk_slots(Some(3000), true), MODEST_SLOTS);
         assert_eq!(bulk_slots(None, false), MODEST_SLOTS);
+        assert_eq!(few_threads(Some(7140)), Some(2));
+        assert_eq!(few_threads(Some(3000)), None);
+        assert_eq!(few_threads(None), None);
     }
 
     #[test]

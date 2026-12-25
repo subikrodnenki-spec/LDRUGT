@@ -3,8 +3,10 @@
 //! шрифтов самой игры.
 
 mod fonts;
+mod letters;
 mod lzo;
 mod package;
+mod subtitles;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -84,7 +86,7 @@ impl EngineAdapter for Unreal3Adapter {
         findings.judge(&scripts);
         if findings.blocker.is_none() {
             let files = DiskFiles { root };
-            let drawn = drawn_fonts(&files)?;
+            let drawn = drawn_fonts(&files, findings.exe_name.as_deref())?;
             if drawn.is_empty() && menu_font(&files)?.is_none() {
                 findings.blocker = Some(
                     "в шрифтах игры LDRUGT не нашёл русских букв, а добавить их в Unreal Engine 3 \
@@ -92,7 +94,13 @@ impl EngineAdapter for Unreal3Adapter {
                         .to_owned(),
                 );
             }
-            for path in drawn {
+            let mut others = subtitle_packages(&files)?;
+            others.retain(|path| !drawn.contains(path));
+            let subtitles = subtitles::find(&files, &others)?;
+            let subtitles = subtitles
+                .into_iter()
+                .flat_map(|(settings, archive)| [settings, archive]);
+            for path in drawn.into_iter().chain(subtitles) {
                 findings
                     .text_files
                     .push((PathBuf::from(path), TextFormat::UnrealFonts));
@@ -173,15 +181,27 @@ fn is_text(path: &str) -> bool {
 
 /// Архивы, в которых могут лежать шрифты: их видно по названию.
 fn font_packages(files: &dyn GameFiles) -> Result<Vec<String>, InspectError> {
+    named_like_fonts(files, false)
+}
+
+/// То же и вместе с архивами самого движка: субтитры по умолчанию пишет он.
+fn subtitle_packages(files: &dyn GameFiles) -> Result<Vec<String>, InspectError> {
+    named_like_fonts(files, true)
+}
+
+fn named_like_fonts(files: &dyn GameFiles, with_engine: bool) -> Result<Vec<String>, InspectError> {
     let mut found: Vec<_> = files
         .list("")?
         .into_iter()
         .filter(|path| {
             let path = path.to_lowercase();
             let name = path.rsplit('/').next().unwrap_or(&path);
-            !path.starts_with("engine/")
+            (with_engine || !path.starts_with("engine/"))
+                && !subtitles::is_added(&path)
                 && name.ends_with(".upk")
-                && (name.contains("font") || name == "startup.upk" || name.contains("gfx"))
+                && (name.contains("font")
+                    || ["startup.upk", "startup_loc_int.upk"].contains(&name)
+                    || name.contains("gfx"))
         })
         .collect();
     found.sort_unstable();
@@ -189,22 +209,33 @@ fn font_packages(files: &dyn GameFiles) -> Result<Vec<String>, InspectError> {
 }
 
 /// Архивы с нарисованными шрифтами, где недостающие буквы есть в соседнем
-/// шрифте. Сжатые архивы UGT не пересобирает.
-fn drawn_fonts(files: &dyn GameFiles) -> Result<Vec<String>, InspectError> {
+/// шрифте. Сжатые архивы UGT не пересобирает, а те, которые игра сверяет, не
+/// трогает: с изменёнными она не запускается, а проверку UGT не обходит.
+fn drawn_fonts(files: &dyn GameFiles, program: Option<&str>) -> Result<Vec<String>, InspectError> {
+    let program = program.map(|path| files.read(path)).transpose()?;
     let mut found = Vec::new();
     for path in font_packages(files)? {
-        if lzo::is_packed(&files.read_part(&path, 0, 16)?) {
+        if is_packed(files, &path)? {
             continue;
         }
         let bytes = files.read(&path)?;
         let size = bytes.len();
         if package::Package::parse(bytes)
             .is_some_and(|package| package.bytes.len() == size && fonts::can_replace(&package))
+            && !is_checked(program.as_deref().unwrap_or_default(), &path)
         {
             found.push(path);
         }
     }
     Ok(found)
+}
+
+/// Сверяет ли игра этот файл с суммой, записанной в ней самой. Движок хранит там
+/// список: название строчными буквами, ноль и двадцать байтов суммы.
+fn is_checked(program: &[u8], path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    let wanted = [name.as_bytes(), b"\0"].concat();
+    program.windows(wanted.len()).any(|part| part == wanted)
 }
 
 /// Что известно о шрифтах меню.
@@ -256,6 +287,10 @@ impl TextAdapter for Unreal3Adapter {
         .then_some(name)
     }
 
+    fn settle(&self, root: &Path) {
+        subtitles::update_player(root, dirs::document_dir().as_deref());
+    }
+
     fn extract(
         &self,
         files: &dyn GameFiles,
@@ -303,7 +338,12 @@ impl TextAdapter for Unreal3Adapter {
         if built.is_empty() {
             return Ok(built);
         }
+        let subtitles = subtitle_files(files, resources)?;
         for path in paths(resources, TextFormat::UnrealFonts) {
+            let is_source = subtitles.is_some_and(|(_, archive)| archive == path);
+            if subtitles::is_settings(path) || is_source {
+                continue;
+            }
             let bytes = fonts::open(files.read(path))
                 .and_then(|package| fonts::replaced(&package))
                 .ok_or_else(|| problem(path, "шрифты в нём записаны незнакомо"))?;
@@ -311,6 +351,11 @@ impl TextAdapter for Unreal3Adapter {
                 relative_path: path.to_owned(),
                 bytes,
             });
+        }
+        if let Some((settings, archive)) = subtitles {
+            let added = subtitles::build(files, settings, archive)?
+                .ok_or_else(|| problem(archive, "шрифт субтитров в нём записан незнакомо"))?;
+            built.extend(added);
         }
         Ok(built)
     }
@@ -321,14 +366,18 @@ impl TextAdapter for Unreal3Adapter {
         resources: &[TextResource],
         built: &[BuiltFile],
     ) -> Result<(), LocalizeError> {
+        let subtitles = subtitle_files(files, resources)?;
         for file in built {
             let path = file.relative_path.as_str();
-            let original = files.read(path)?;
-            let is_same = if paths(resources, TextFormat::UnrealFonts).any(|font| font == path) {
-                fonts::open(Ok(original))
+            let is_same = if let Some((_, archive)) = subtitles
+                && (subtitles::is_settings(path) || subtitles::is_added(path))
+            {
+                subtitles::is_right(files, archive, file)?
+            } else if paths(resources, TextFormat::UnrealFonts).any(|font| font == path) {
+                fonts::open(files.read(path))
                     .is_some_and(|package| fonts::is_same_except_fonts(&package, &file.bytes))
             } else {
-                let old = Text::parse(&original);
+                let old = Text::parse(&files.read(path)?);
                 let phrases: HashSet<_> =
                     old.phrases().into_iter().map(|phrase| phrase.key).collect();
                 old.skeleton(&phrases) == Text::parse(&file.bytes).skeleton(&phrases)
@@ -339,6 +388,24 @@ impl TextAdapter for Unreal3Adapter {
         }
         Ok(())
     }
+}
+
+/// Файл настроек и архив со шрифтом субтитров: их нашла проверка игры.
+fn subtitle_files<'a>(
+    files: &dyn GameFiles,
+    resources: &'a [TextResource],
+) -> Result<Option<(&'a str, &'a str)>, InspectError> {
+    let (settings, archives): (Vec<_>, Vec<_>) =
+        paths(resources, TextFormat::UnrealFonts).partition(|path| subtitles::is_settings(path));
+    let Some(settings) = settings.first() else {
+        return Ok(None);
+    };
+    let archive = subtitles::source(files, settings, archives.into_iter())?;
+    Ok(archive.map(|archive| (*settings, archive)))
+}
+
+fn is_packed(files: &dyn GameFiles, path: &str) -> Result<bool, InspectError> {
+    Ok(lzo::is_packed(&files.read_part(path, 0, 16)?))
 }
 
 fn paths(resources: &[TextResource], format: TextFormat) -> impl Iterator<Item = &str> {

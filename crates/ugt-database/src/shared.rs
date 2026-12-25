@@ -230,7 +230,12 @@ impl Database {
             added += transaction
                 .execute(
                     "INSERT INTO glossary (id, game_id, source_term, translation)
-                     VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT DO UPDATE SET
+                         source_term = excluded.source_term,
+                         translation = excluded.translation,
+                         origin = 'user'
+                     WHERE origin = 'found'",
                     params![
                         Uuid::new_v4().to_string(),
                         game.to_string(),

@@ -6,6 +6,7 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
+use std::time::SystemTime;
 
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -102,7 +103,7 @@ pub fn install(root: &Path, files: &[BuiltFile], backup: &Backup) -> Result<(), 
     for file in files {
         let result = inside(root, &file.relative_path).and_then(|path| {
             create_parent(&path)?;
-            replace(&path, &file.bytes)
+            replace(&path, &file.bytes, kept_time(&path, &path))
         });
         if let Err(error) = result {
             if let Err(undo) = restore(root, backup) {
@@ -148,13 +149,17 @@ pub fn restore(root: &Path, backup: &Backup) -> Result<Restored, BackupError> {
             originals.push((path, bytes));
         }
     }
+    let copy_of = |path: &Path| {
+        let relative = path.strip_prefix(root).unwrap_or(path);
+        backup.directory.join(FILES).join(relative)
+    };
     // Игра обновилась, и её старые файлы новой версии не нужны: иногда она их
     // даже подхватывает и ломается. Без обновления пропавший файл возвращается.
     if result.left_alone.is_empty() {
         originals.extend(missing);
     }
     for (path, bytes) in originals {
-        replace(&path, &bytes)?;
+        replace(&path, &bytes, kept_time(&path, &copy_of(&path)))?;
     }
     for path in created {
         fs::remove_file(&path).map_err(io_error("удалить", &path))?;
@@ -292,15 +297,28 @@ fn create_parent(path: &Path) -> Result<(), BackupError> {
     fs::create_dir_all(parent).map_err(io_error("создать папку", parent))
 }
 
+/// Время, которое нужно оставить файлу. По времени файлов `.ini` Unreal решает, не
+/// устарели ли настройки игрока, и сбросил бы их после замены.
+fn kept_time(path: &Path, original: &Path) -> Option<SystemTime> {
+    let is_settings = path
+        .extension()
+        .is_some_and(|ending| ending.eq_ignore_ascii_case("ini"));
+    let time = is_settings.then(|| fs::metadata(original).and_then(|data| data.modified()));
+    time?.ok()
+}
+
 /// Заменяет файл целиком: при сбое на его месте останется либо старый, либо
 /// новый, но не половина.
-fn replace(path: &Path, bytes: &[u8]) -> Result<(), BackupError> {
+fn replace(path: &Path, bytes: &[u8], time: Option<SystemTime>) -> Result<(), BackupError> {
     let mut name = path.file_name().unwrap_or_default().to_owned();
     name.push(".ugt-new");
     let temporary = path.with_file_name(name);
     let written = File::create(&temporary)
         .and_then(|mut file| {
             file.write_all(bytes)?;
+            if let Some(time) = time {
+                file.set_modified(time)?;
+            }
             file.sync_all()
         })
         .and_then(|()| fs::rename(&temporary, path));

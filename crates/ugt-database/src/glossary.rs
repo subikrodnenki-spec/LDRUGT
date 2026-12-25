@@ -17,6 +17,9 @@ pub struct TermRow {
     pub note: Option<String>,
     /// Слово из общего словаря, а не только этой игры.
     pub common: bool,
+    /// Перевод выбрала программа, а не пользователь.
+    #[serde(default)]
+    pub found: bool,
 }
 
 /// Словарь и список персонажей.
@@ -25,7 +28,8 @@ impl Database {
     pub fn glossary(&self, game: GameId) -> Result<Vec<TermRow>, StorageError> {
         self.connection()
             .prepare_cached(
-                "SELECT id, source_term, translation, note, game_id IS NULL FROM glossary
+                "SELECT id, source_term, translation, note, game_id IS NULL, origin = 'found'
+                 FROM glossary
                  WHERE game_id IS NULL OR game_id = ?1
                  ORDER BY folded(source_term), game_id IS NULL",
             )
@@ -38,6 +42,7 @@ impl Database {
                             translation: row.get(2)?,
                             note: row.get(3)?,
                             common: row.get(4)?,
+                            found: row.get(5)?,
                         })
                     })?
                     .collect()
@@ -45,22 +50,67 @@ impl Database {
             .map_err(backend)
     }
 
-    /// Слово игры важнее такого же слова общего словаря.
-    pub(crate) fn terms(&self, game: GameId) -> Result<Vec<Term>, StorageError> {
+    /// Слова пользователя и слова, найденные программой. Слово игры важнее
+    /// такого же слова общего словаря, а слово пользователя важнее найденного.
+    pub(crate) fn terms(&self, game: GameId) -> Result<(Vec<Term>, Vec<Term>), StorageError> {
         let rows = self.glossary(game)?;
         let own: Vec<String> = rows
             .iter()
-            .filter(|row| !row.common)
+            .filter(|row| !row.common && !row.found)
             .map(|row| row.source.to_lowercase())
             .collect();
-        Ok(rows
-            .into_iter()
-            .filter(|row| !row.common || !own.contains(&row.source.to_lowercase()))
-            .map(|row| Term {
+        let common: Vec<String> = rows
+            .iter()
+            .filter(|row| row.common)
+            .map(|row| row.source.to_lowercase())
+            .collect();
+        let (mut terms, mut found) = (Vec::new(), Vec::new());
+        for row in rows {
+            let source = row.source.to_lowercase();
+            let is_hidden =
+                row.common && own.contains(&source) || row.found && common.contains(&source);
+            if is_hidden {
+                continue;
+            }
+            let list = if row.found { &mut found } else { &mut terms };
+            list.push(Term {
                 source: row.source,
                 translation: row.translation,
-            })
-            .collect())
+            });
+        }
+        Ok((terms, found))
+    }
+
+    /// Заменяет найденные раньше слова новыми. Слова пользователя остаются.
+    pub(crate) fn replace_found_terms(
+        &self,
+        game: GameId,
+        terms: &[Term],
+    ) -> Result<(), StorageError> {
+        let game = game.to_string();
+        let mut connection = self.connection();
+        let transaction = connection.transaction().map_err(backend)?;
+        transaction
+            .execute(
+                "DELETE FROM glossary WHERE game_id = ?1 AND origin = 'found'",
+                [&game],
+            )
+            .map_err(backend)?;
+        for term in terms {
+            transaction
+                .execute(
+                    "INSERT INTO glossary (id, game_id, source_term, translation, origin)
+                     VALUES (?1, ?2, ?3, ?4, 'found') ON CONFLICT DO NOTHING",
+                    params![
+                        Uuid::new_v4().to_string(),
+                        game,
+                        term.source,
+                        term.translation
+                    ],
+                )
+                .map_err(backend)?;
+        }
+        transaction.commit().map_err(backend)
     }
 
     /// Добавляет слово или меняет уже записанное. `game`: `None` для общего
@@ -88,6 +138,7 @@ impl Database {
                      source_term = excluded.source_term,
                      translation = excluded.translation,
                      note = excluded.note,
+                     origin = 'user',
                      updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
                 params![
                     Uuid::new_v4().to_string(),

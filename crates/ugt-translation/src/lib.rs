@@ -1,5 +1,6 @@
 //! Перевод строк игры. Модель заменяема: она скрыта за [`TranslationProvider`].
 
+mod braces;
 mod cast;
 mod check;
 mod colors;
@@ -10,7 +11,9 @@ mod pauses;
 mod phrase;
 mod polish;
 mod rules;
+mod shout;
 mod whole;
+mod world;
 
 use std::collections::HashMap;
 use std::error::Error;
@@ -27,7 +30,9 @@ pub use lines::{HISTORY, History, LineRequest, Previous};
 use phrase::Part;
 pub use polish::common as button_word;
 pub use rules::{Checker, has_term};
+use shout::Names;
 use whole::Work;
+pub use world::find_terms;
 
 #[derive(Debug, Error)]
 pub enum TranslationError {
@@ -158,6 +163,7 @@ pub struct Translator<'a> {
     history: History,
     cast: Cast,
     rules: Rules,
+    names: Names,
 }
 
 impl<'a> Translator<'a> {
@@ -170,6 +176,7 @@ impl<'a> Translator<'a> {
             history: History::default(),
             cast: Cast::default(),
             rules: Rules::default(),
+            names: Names::default(),
         }
     }
 
@@ -223,6 +230,9 @@ impl<'a> Translator<'a> {
         lines: &[Line<'_>],
         ready: &mut dyn FnMut(Vec<(usize, Translated)>) -> Wish,
     ) -> Result<(), TranslationError> {
+        if lines.iter().any(|line| shout::is_shout(line.text)) {
+            self.names = Names::find(lines, &self.cast);
+        }
         let (mut wanted, repeats) = whole::distinct(lines);
         let mut ready = |mut batch: Vec<(usize, Translated)>| {
             let copies: Vec<_> = batch
@@ -243,7 +253,9 @@ impl<'a> Translator<'a> {
                 let known = if lines::is_foreign(source) {
                     Some(source.to_owned())
                 } else {
-                    rules::whole_term(&self.rules.terms, source).or_else(|| polish::common(source))
+                    rules::whole_term(&self.rules.terms, source)
+                        .or_else(|| polish::common(source))
+                        .or_else(|| rules::whole_term(&self.rules.found, source))
                 };
                 match known {
                     Some(text) => simple.push((index, Translated { text, issue: None })),
@@ -263,9 +275,10 @@ impl<'a> Translator<'a> {
                     rules: &self.rules,
                 },
                 lines,
+                names: &self.names,
                 history: &history,
             };
-            let outcome = work.run(&left, &mut ready);
+            let outcome = work.run_twice(&left, &mut ready);
             self.history = history.into_inner().unwrap_or_else(PoisonError::into_inner);
             let outcome = outcome?;
             if outcome.wish != Wish::Continue {
@@ -337,7 +350,10 @@ impl<'a> Translator<'a> {
         if unknown.is_empty() {
             return Ok(());
         }
-        let prepared: Vec<_> = unknown.iter().map(|text| polish::prepare(text)).collect();
+        let prepared: Vec<_> = unknown
+            .iter()
+            .map(|text| polish::prepare(&self.names.quiet(text)))
+            .collect();
         let answers = self.provider.translate(&prepared)?;
         if answers.len() != unknown.len() {
             return Err(TranslationError::WrongCount {
@@ -371,7 +387,7 @@ impl<'a> Translator<'a> {
             match part {
                 Part::Keep(kept) | Part::Code(kept) => text.push_str(&kept),
                 Part::Phrase(phrase) => match self.assemble(&phrase) {
-                    Some(translation) => text.push_str(&translation),
+                    Some(translation) => text.push_str(&shout::raise(source, translation)),
                     None => {
                         complete = false;
                         text.push_str(&phrase.restore(&phrase.text).unwrap_or_default());
@@ -520,6 +536,67 @@ mod tests {
             .expect("перевод готов");
         assert_eq!(result[0].text, "Нанесите <b>5 урона</b>");
         assert_eq!(result[0].issue, None);
+    }
+
+    /// Обе модели видят обычные буквы, а игра получает снова заглавные.
+    #[test]
+    fn shout_is_translated_as_an_ordinary_line() {
+        let answers = [
+            ("Do not open <b>the door</b>!", "Не открывай <b>дверь</b>!"),
+            ("Do not open", "Не открывай"),
+            ("The door", "дверь"),
+        ];
+        let source = "DO NOT OPEN <b>THE DOOR</b>!";
+        let whole = Whole(Fake::new(&answers));
+        let fast = Fake::new(&answers[1..]);
+        let providers: [&dyn TranslationProvider; 2] = [&whole, &fast];
+        for provider in providers {
+            let result = Translator::new(provider)
+                .translate(&[source])
+                .expect("перевод готов");
+            assert_eq!(result[0].text, "НЕ ОТКРЫВАЙ <b>ДВЕРЬ</b>!");
+            assert_eq!(result[0].issue, None);
+        }
+    }
+
+    /// Рядом с другими строками модель иногда просто повторяет имя.
+    #[test]
+    fn line_left_in_english_is_asked_once_more() {
+        struct Copies(Mutex<usize>);
+        impl TranslationProvider for Copies {
+            fn version(&self) -> &str {
+                "проверка"
+            }
+            fn translate(&self, phrases: &[String]) -> Result<Vec<String>, TranslationError> {
+                Ok(phrases.to_vec())
+            }
+            fn lines(&self) -> Option<&dyn LineProvider> {
+                Some(self)
+            }
+        }
+        impl LineProvider for Copies {
+            fn translate_lines(
+                &self,
+                request: &LineRequest,
+                _: &AtomicBool,
+            ) -> Result<Vec<String>, TranslationError> {
+                let mut asked = self.0.lock().expect("никто не паниковал");
+                *asked += 1;
+                let answer = if *asked > 1 {
+                    "Ползучий человек"
+                } else {
+                    "Crawling Man"
+                };
+                Ok(vec![answer.to_owned(); request.lines.len()])
+            }
+        }
+        let result = Translator::new(&Copies(Mutex::default()))
+            .translate(&["Crawling Man", "Crawling Man"])
+            .expect("перевод готов");
+        for line in result {
+            assert_eq!(line.text, "Ползучий человек");
+            assert_eq!(line.issue, None);
+        }
     }
 
     #[test]

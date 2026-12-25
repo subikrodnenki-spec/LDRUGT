@@ -7,6 +7,7 @@
 
 mod bundled;
 mod check;
+mod draw;
 mod game_maker;
 mod rename;
 mod renpy;
@@ -14,7 +15,8 @@ mod rpg_maker;
 mod unity;
 
 pub use bundled::{BUNDLED, LICENSE, similar};
-pub use check::{check, needs_russian};
+pub use check::{RUSSIAN, check, needs_russian};
+pub use draw::{Letter, Pen};
 pub use game_maker::game_maker_fonts;
 pub use rename::renamed;
 

@@ -63,6 +63,8 @@ export interface Term {
   note: string | null;
   /** Для всех игр, а не только для этой. */
   common: boolean;
+  /** Перевод выбрала программа. После правки слово становится словом пользователя. */
+  found?: boolean;
 }
 
 export interface Character {

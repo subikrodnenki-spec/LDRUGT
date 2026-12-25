@@ -150,3 +150,28 @@ fn created_files_are_removed_and_foreign_ones_are_not_replaced() {
     let result = create(&copies, &root, &occupied, |_| None);
     assert!(matches!(result, Err(BackupError::Occupied(path)) if path == "data/a.json"));
 }
+
+/// По этому времени Unreal решает, не сбросить ли настройки игрока.
+#[test]
+fn settings_of_the_game_keep_their_time() {
+    let (_dir, root, copies) = game();
+    let path = root.join("data/a.ini");
+    let time = || {
+        let data = fs::metadata(&path).expect("файл есть");
+        data.modified().expect("время известно")
+    };
+    fs::write(&path, "a").expect("файл пишется");
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .and_then(|file| file.set_modified(old))
+        .expect("время меняется");
+
+    let files = [built("data/a.ini", "А")];
+    let backup = create(&copies, &root, &files, |_| Some(hash("a"))).expect("копия создаётся");
+    install(&root, &files, &backup).expect("перевод ставится");
+    assert_eq!((read(&root, "data/a.ini").as_str(), time()), ("А", old));
+    restore(&root, &backup).expect("оригинал возвращается");
+    assert_eq!((read(&root, "data/a.ini").as_str(), time()), ("a", old));
+}
