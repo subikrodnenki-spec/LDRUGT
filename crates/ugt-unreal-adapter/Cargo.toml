@@ -1,0 +1,22 @@
+[package]
+name = "ugt-unreal-adapter"
+description = "Всё, что относится только к Unreal Engine"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+flate2.workspace = true
+lz4_flex.workspace = true
+memchr.workspace = true
+oozextract.workspace = true
+rayon.workspace = true
+sha1.workspace = true
+ugt-core.workspace = true
+ugt-font-engine.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

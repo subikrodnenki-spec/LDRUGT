@@ -1,0 +1,109 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "src-tauri"]
+
+[workspace.package]
+version = "0.1.3"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+ugt-asset-extractor = { path = "crates/ugt-asset-extractor" }
+ugt-core = { path = "crates/ugt-core" }
+ugt-database = { path = "crates/ugt-database" }
+ugt-download = { path = "crates/ugt-download" }
+ugt-editor = { path = "crates/ugt-editor" }
+ugt-font-engine = { path = "crates/ugt-font-engine" }
+ugt-game-scanner = { path = "crates/ugt-game-scanner" }
+ugt-backup = { path = "crates/ugt-backup" }
+ugt-gamemaker-adapter = { path = "crates/ugt-gamemaker-adapter" }
+ugt-godot-adapter = { path = "crates/ugt-godot-adapter" }
+ugt-localization-builder = { path = "crates/ugt-localization-builder" }
+ugt-translation = { path = "crates/ugt-translation" }
+ugt-plugin-bridge = { path = "crates/ugt-plugin-bridge" }
+ugt-model-runtime = { path = "crates/ugt-model-runtime" }
+ugt-renpy-adapter = { path = "crates/ugt-renpy-adapter" }
+ugt-steam = { path = "crates/ugt-steam" }
+ugt-report = { path = "crates/ugt-report" }
+ugt-sharing = { path = "crates/ugt-sharing" }
+ugt-catalog = { path = "crates/ugt-catalog" }
+ugt-rpgmaker-adapter = { path = "crates/ugt-rpgmaker-adapter" }
+ugt-unity-adapter = { path = "crates/ugt-unity-adapter" }
+ugt-update = { path = "crates/ugt-update" }
+ugt-unreal-adapter = { path = "crates/ugt-unreal-adapter" }
+ugt-unreal3-adapter = { path = "crates/ugt-unreal3-adapter" }
+
+ct2rs = { version = "0.12", default-features = false, features = [
+    "cuda",
+    "cuda-dynamic-loading",
+    "cuda-small-binary",
+    "ruy",
+    "sentencepiece",
+] }
+arboard = { version = "3.6", default-features = false, features = ["image-data"] }
+base64 = "0.23"
+# Нужна напрямую ради одной функции: есть ли видеокарта.
+ct2rs-sys = { version = "0.12", default-features = false }
+ed25519-dalek = "2"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+form_urlencoded = "1"
+getrandom = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+libloading = "0.9"
+lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-decode", "safe-encode"] }
+memchr = "2"
+# Распаковка Oodle: так сжаты архивы Unreal Engine 5.
+oozextract = "0.5"
+# Распаковка Zstandard: так сжаты сцены и сценарии Godot.
+ruzstd = "0.9"
+# rusqlite держим на той версии, с которой совместима rusqlite_migration.
+rusqlite = { version = "0.43", features = ["bundled", "functions"] }
+rusqlite_migration = "2.9"
+rayon = "1.11"
+regex = "1"
+roxmltree = "0.21"
+# Чтение реестра Windows: где установлен Steam.
+winreg = "0.56"
+# native-tls: шифрование берётся из самой Windows.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "native-tls", "query"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value"] }
+# Суммы внутри архивов Unreal Engine: другого вида движок не примет.
+sha1 = "0.10"
+sha2 = "0.10"
+tempfile = "3"
+thiserror = "2"
+tiny_http = { version = "0.12", default-features = false }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# Закрывает модель вместе с UGT, даже если он завершился аварийно.
+win32job = "2"
+# Видеокарта, память и место на диске. Та же версия, что у Tauri.
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Storage_FileSystem", "Win32_System_SystemInformation"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+ttf-parser = "0.25"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+# Программа для пользователя: меньше размер, скорость та же. Собирается дольше.
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
+
+# Контрольные суммы больших файлов без оптимизации считаются десятки секунд.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[workspace.lints.rust]
+# Единственное исключение: загрузка библиотек NVIDIA в ugt-model-runtime.
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"

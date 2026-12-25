@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-string"
+description = "Enables the save_string command without any pre-configured scope."
+commands.allow = ["save_string"]
+
+[[permission]]
+identifier = "deny-save-string"
+description = "Denies the save_string command without any pre-configured scope."
+commands.deny = ["save_string"]

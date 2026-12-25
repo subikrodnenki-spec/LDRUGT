@@ -1,0 +1,44 @@
+//! Настройки модов. Имена параметров сверены с кодом `XUnity.AutoTranslator`
+//! 5.6.4 (`Settings.cs`, `CustomTranslateEndpoint.cs`).
+
+use ugt_core::GameId;
+
+use crate::server::port;
+
+pub const TRANSLATOR_CONFIG: &str = "BepInEx/config/AutoTranslatorConfig.ini";
+pub const LOADER_CONFIG: &str = "BepInEx/config/BepInEx.cfg";
+
+/// Единственный переводчик: UGT на этом компьютере. Запасного нет, поэтому
+/// текст игры не уходит в интернет. Tahoma есть в каждой Windows: ею мод
+/// покажет русские буквы, если в шрифте игры их нет.
+///
+/// `HandleRichText` выключен, иначе мод режет строку по тегам и переводит
+/// обрывки: «Gain <b>2 Strength</b>» пришло бы как «Gain» и «2 Strength». Теги
+/// сохраняет сам UGT.
+pub fn translator(game: GameId) -> String {
+    format!(
+        "[Service]\n\
+         Endpoint=CustomTranslate\n\
+         FallbackEndpoint=\n\
+         \n\
+         [General]\n\
+         Language=ru\n\
+         FromLanguage=en\n\
+         \n\
+         [Behaviour]\n\
+         MaxCharactersPerTranslation=2500\n\
+         UseStaticTranslations=False\n\
+         TemplateAllNumberAway=True\n\
+         HandleRichText=False\n\
+         FallbackFontTextMeshPro=Tahoma\n\
+         \n\
+         [Custom]\n\
+         Url=http://127.0.0.1:{}/translate/{game}\n\
+         EnableShortDelay=True\n\
+         DisableSpamChecks=True\n",
+        port()
+    )
+}
+
+/// Без этого вместе с игрой открывалось бы чёрное окно консоли.
+pub const LOADER: &str = "[Logging.Console]\nEnabled = false\n";

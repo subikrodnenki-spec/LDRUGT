@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-drop-report-pictures"
+description = "Enables the drop_report_pictures command without any pre-configured scope."
+commands.allow = ["drop_report_pictures"]
+
+[[permission]]
+identifier = "deny-drop-report-pictures"
+description = "Denies the drop_report_pictures command without any pre-configured scope."
+commands.deny = ["drop_report_pictures"]

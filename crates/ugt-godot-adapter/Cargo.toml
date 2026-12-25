@@ -1,0 +1,19 @@
+[package]
+name = "ugt-godot-adapter"
+description = "Всё, что относится только к Godot"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+regex.workspace = true
+ruzstd.workspace = true
+serde_json.workspace = true
+ugt-core.workspace = true
+ugt-font-engine.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

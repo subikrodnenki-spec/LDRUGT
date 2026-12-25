@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pick-game-exe"
+description = "Enables the pick_game_exe command without any pre-configured scope."
+commands.allow = ["pick_game_exe"]
+
+[[permission]]
+identifier = "deny-pick-game-exe"
+description = "Denies the pick_game_exe command without any pre-configured scope."
+commands.deny = ["pick_game_exe"]

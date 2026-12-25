@@ -1,0 +1,30 @@
+[package]
+name = "ugt-model-runtime"
+description = "Модель перевода: проверка файлов, загрузка в память, запуск"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ct2rs.workspace = true
+ct2rs-sys.workspace = true
+libloading.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ugt-core.workspace = true
+ugt-download.workspace = true
+ugt-translation.workspace = true
+uuid.workspace = true
+win32job.workspace = true
+windows.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,441 @@
+/* Большая картинка на главной. */
+.feature {
+  position: relative;
+  display: grid;
+  align-items: center;
+  height: clamp(17rem, 39vh, 26rem);
+  overflow: hidden;
+  background: linear-gradient(115deg, hsl(var(--hue) 40% 28%), hsl(var(--hue) 40% 12%));
+}
+
+.feature-art {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 22%;
+}
+
+.feature-text {
+  position: relative;
+  display: grid;
+  gap: 1rem;
+  align-content: center;
+  justify-items: start;
+  height: 100%;
+  padding: 0 max(8rem, 28vw) 0 2rem;
+  background: linear-gradient(90deg, rgb(20 26 34 / 94%), rgb(20 26 34 / 80%) 45%, transparent);
+  justify-self: start;
+}
+
+.feature-logo {
+  max-width: 19rem;
+  height: 5rem;
+  object-fit: contain;
+  object-position: 0 50%;
+}
+
+.feature h2 {
+  font-size: 1.75rem;
+}
+
+.feature p {
+  max-width: 25rem;
+  font-size: 1.0625rem;
+}
+
+.feature .problem {
+  color: var(--problem);
+}
+
+/* Полка с обложками. */
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+  gap: 1.75rem 1.375rem;
+}
+
+.shelf-small {
+  grid-template-columns: repeat(auto-fill, minmax(9.25rem, 1fr));
+  gap: 1.5rem 1.125rem;
+}
+
+.section-head + .shelf-small {
+  margin-top: 1.25rem;
+}
+
+.shelf li {
+  display: grid;
+  gap: 0.75rem;
+  align-content: space-between;
+}
+
+.tile {
+  display: grid;
+  gap: 0.15rem;
+  align-content: start;
+  justify-content: stretch;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  text-align: left;
+}
+
+.tile:hover:enabled {
+  background: none;
+}
+
+.tile:focus-visible {
+  outline: none;
+}
+
+.tile:focus-visible .cover {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.tile .cover {
+  margin-bottom: 0.4rem;
+  transition: filter 0.15s;
+}
+
+.tile:hover .cover {
+  filter: brightness(1.15);
+}
+
+.tile-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.shelf-small .tile-title {
+  font-size: 0.875rem;
+}
+
+.tile-note {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
+.tile-note.tile-news {
+  color: var(--news);
+}
+
+.add-tile {
+  flex-direction: column;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  background: var(--field);
+  color: var(--muted);
+}
+
+.add-tile .icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  stroke-width: 1.4;
+}
+
+.cover {
+  display: block;
+  width: 100%;
+  border-radius: var(--corner);
+  background: var(--field);
+  object-fit: cover;
+}
+
+.cover-portrait {
+  aspect-ratio: 2 / 3;
+}
+
+.cover-wide {
+  aspect-ratio: 460 / 215;
+}
+
+/* Своя обложка: ровный цвет игры и её название. */
+.cover-drawn {
+  display: grid;
+  background: hsl(var(--hue) 32% 26%);
+  container-type: inline-size;
+}
+
+.cover-drawn > span {
+  align-self: center;
+  overflow: hidden;
+  padding: 0.6rem;
+  color: #fff;
+  font-size: clamp(0.5rem, 11cqi, 1.5rem);
+  font-weight: 650;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+/* Страница игры: сверху картинка, она растворяется в фоне. */
+.game-head {
+  position: relative;
+  height: clamp(13rem, 37vh, 26rem);
+  overflow: hidden;
+}
+
+.game-head-missing {
+  height: 9rem;
+}
+
+.game-head::before,
+.game-hero {
+  position: absolute;
+  inset: 0;
+  mask-image: linear-gradient(#000 62%, transparent);
+}
+
+.game-head::before {
+  background: linear-gradient(115deg, hsl(var(--hue) 40% 28%), hsl(var(--hue) 40% 12%));
+  content: "";
+}
+
+.game-head-shown::before {
+  display: none;
+}
+
+.game-hero {
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  object-fit: cover;
+  object-position: 50% 30%;
+}
+
+.game-head-shown .game-hero {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .game-hero {
+    transition: opacity 0.3s ease-out;
+  }
+}
+
+.game-logo,
+.game-logo-text {
+  position: absolute;
+  bottom: 1.625rem;
+  left: 2rem;
+  max-width: min(24rem, 60%);
+}
+
+.game-logo {
+  max-height: 45%;
+  object-fit: contain;
+  object-position: 0 100%;
+}
+
+.game-logo-text {
+  font-size: 2.25rem;
+  font-weight: 750;
+  line-height: 1.1;
+}
+
+.game-body {
+  grid-template-columns: minmax(0, 1fr) 20.5rem;
+  gap: 2rem 3.5rem;
+  align-items: start;
+  padding-top: 1rem;
+}
+
+.localization,
+.game-side {
+  display: grid;
+  gap: 1rem;
+}
+
+.game-side {
+  gap: 1.75rem;
+}
+
+/* Полоса занимает всю ширину, а сведения начинаются под ней. */
+.game-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.6rem;
+  align-items: center;
+  padding-bottom: 0.25rem;
+}
+
+.game-bar .actions button {
+  min-height: 3.25rem;
+  font-size: 1rem;
+}
+
+.game-bar .play,
+.game-bar .primary {
+  padding: 0 2.1rem;
+}
+
+.game-bar .actions .play,
+.game-bar .actions .primary {
+  font-size: 1.1875rem;
+}
+
+.game-name {
+  flex: 1 1 16rem;
+}
+
+.game-name h1 {
+  font-size: 1.25rem;
+}
+
+.game-name p {
+  margin: 0;
+}
+
+.game-rating {
+  display: grid;
+  justify-items: end;
+  max-width: 17rem;
+  text-align: right;
+}
+
+.page .game-rating p,
+.game-rating legend {
+  font-size: 0.8125rem;
+}
+
+/* Действия списком: каждое объясняет, что будет. */
+.action-rows {
+  margin-top: 0.25rem;
+}
+
+.action-rows > section > p {
+  padding: 0.85rem 0;
+}
+
+.action-row {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  gap: 0.1rem 0.9rem;
+  justify-content: stretch;
+  width: 100%;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+.action-row:hover:enabled {
+  background: none;
+}
+
+.action-row:hover:enabled .action-title {
+  color: var(--accent);
+}
+
+.action-row .icon {
+  grid-row: 1 / 3;
+  width: 1.375rem;
+  height: 1.375rem;
+  margin-top: 0.1rem;
+  align-self: start;
+  color: var(--accent);
+}
+
+.action-title {
+  font-size: 1rem;
+}
+
+.action-note {
+  max-width: 75ch;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.own-cover {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.own-cover .cover {
+  width: 3.5rem;
+}
+
+.own-cover > div {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+}
+
+.fact-list {
+  font-size: 0.875rem;
+}
+
+.fact-list > div {
+  display: flex;
+  gap: 0.25rem 1rem;
+  justify-content: space-between;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.fact-list dt {
+  flex: none;
+  color: var(--muted);
+}
+
+.fact-list dd {
+  text-align: right;
+}
+
+.fact-list .fact-long {
+  flex-direction: column;
+}
+
+.fact-list .fact-long dt {
+  flex: initial;
+  overflow-wrap: anywhere;
+}
+
+.fact-list .fact-long dd {
+  text-align: left;
+}
+
+.game-side h2 {
+  margin-bottom: 0.4rem;
+  font-size: 1rem;
+}
+
+.packages {
+  display: grid;
+  gap: 0.75rem;
+  padding-left: 1.25rem;
+  font-size: 0.9375rem;
+  list-style: disc;
+}
+
+.consent {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  cursor: pointer;
+}
+
+.localization > .actions .primary {
+  min-height: 3rem;
+  padding: 0 2rem;
+  font-size: 1.0625rem;
+}
+
+@media (max-width: 60rem) {
+  .game-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

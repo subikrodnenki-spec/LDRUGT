@@ -1,0 +1,23 @@
+[package]
+name = "ugt-sharing"
+description = "Перевод игры в одном файле: собрать, проверить чужой и загрузить"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ugt-core.workspace = true
+ugt-database.workspace = true
+ugt-translation.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

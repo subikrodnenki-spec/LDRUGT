@@ -1,0 +1,17 @@
+[package]
+name = "ugt-unreal3-adapter"
+description = "Всё, что относится только к Unreal Engine 3"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+flate2.workspace = true
+regex.workspace = true
+ugt-core.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

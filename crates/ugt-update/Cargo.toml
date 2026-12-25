@@ -1,0 +1,31 @@
+[package]
+name = "ugt-update"
+description = "Обновление программы: проверка подписи, скачивание и замена файла"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ldrugt-release"
+path = "src/bin/release.rs"
+
+[dependencies]
+base64.workspace = true
+ed25519-dalek.workspace = true
+flate2.workspace = true
+getrandom.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ugt-core.workspace = true
+ugt-download.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tiny_http.workspace = true
+
+[lints]
+workspace = true

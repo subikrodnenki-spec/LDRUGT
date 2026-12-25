@@ -1,0 +1,17 @@
+[package]
+name = "ugt-report"
+description = "Картинки к жалобам: из файла или буфера обмена, без скрытых данных"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+arboard.workspace = true
+image.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

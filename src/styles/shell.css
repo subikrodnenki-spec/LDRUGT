@@ -1,0 +1,303 @@
+/* Рама окна: сверху и снизу полосы, прокручивается только середина. */
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+
+#root {
+  display: flex;
+  flex-direction: column;
+}
+
+.top,
+.status-bar {
+  flex: none;
+  background: var(--frame);
+  user-select: none;
+}
+
+.title-bar {
+  display: flex;
+  height: 2rem;
+  padding-left: 0.75rem;
+}
+
+.brand {
+  display: flex;
+  flex: 1;
+  gap: 0.45rem;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+/* Кролик тёмный, а полоса ещё темнее: чуть осветляем. */
+.brand img {
+  width: 1.25rem;
+  height: 1.25rem;
+  filter: brightness(1.5);
+}
+
+.window-button {
+  width: 2.875rem;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  cursor: default;
+}
+
+.window-button:hover:enabled {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.window-close:hover:enabled {
+  background: #c42b1c;
+  color: #fff;
+}
+
+.window-button svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentcolor;
+}
+
+.tabs {
+  display: flex;
+  height: 3rem;
+  padding: 0 0.75rem 0.25rem 0.375rem;
+}
+
+.tabs button {
+  min-height: 0;
+  padding: 0 0.8rem;
+  border-radius: 0;
+  background: none;
+  font-size: clamp(0.9375rem, 1.9vw, 1.1875rem);
+}
+
+.tabs button:hover:enabled {
+  background: none;
+  color: #fff;
+}
+
+.tabs button[aria-current] {
+  color: var(--accent);
+}
+
+.tabs button:focus-visible,
+.status-bar button:focus-visible {
+  outline-offset: -4px;
+}
+
+.tabs .arrow {
+  width: 2.125rem;
+  padding: 0;
+}
+
+.tabs .arrow:disabled {
+  color: var(--faint);
+  opacity: 1;
+}
+
+.arrow .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+  stroke-width: 2.4;
+}
+
+.arrow + button:not(.arrow) {
+  margin-left: 0.25rem;
+}
+
+.screen {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--page);
+}
+
+.screen:focus {
+  outline: none;
+}
+
+.status-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 27.5rem) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: center;
+  height: 2.875rem;
+  padding: 0 0.625rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.status-bar > div {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  min-width: 0;
+}
+
+.status-bar > div:last-child {
+  grid-column: 3;
+  justify-content: end;
+}
+
+.status-bar button {
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0 0.4rem;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  white-space: nowrap;
+}
+
+.status-bar button:hover:enabled {
+  background: none;
+  color: var(--text);
+}
+
+.status-bar [role="alert"] {
+  overflow: hidden;
+  color: var(--problem);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-bar .job-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem 1rem;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.job-title {
+  overflow: hidden;
+  color: var(--text);
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+/* В узком окне середина уступает место надписям по краям. */
+@media (max-width: 60rem) {
+  .status-bar {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 1rem;
+  }
+}
+
+.job-line progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 3px;
+}
+
+/* Содержимое любого экрана начинается на одной и той же линии. */
+.page {
+  display: grid;
+  gap: 1.75rem;
+  padding: 1.75rem 2rem 2.5rem;
+}
+
+.page p {
+  max-width: 75ch;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.page .working {
+  color: var(--working);
+}
+
+.page .problem {
+  color: var(--problem);
+}
+
+.page h1 + p,
+.page h2 + p {
+  margin-top: 0.3rem;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.section-head > div:first-child {
+  flex: 1 1 22rem;
+}
+
+.empty .actions {
+  margin-top: 1.5rem;
+}
+
+.pager {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: center;
+}
+
+.health .facts {
+  margin: 1rem 0 1.25rem;
+}
+
+/* Окно «Вышло обновление». */
+.update {
+  width: min(34rem, calc(100vw - 3rem));
+  padding: 1.75rem;
+  border: 0;
+  border-radius: var(--corner);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.update[open] {
+  display: grid;
+  gap: 1rem;
+}
+
+.update::backdrop {
+  background: rgb(10 14 19 / 75%);
+}
+
+.update p {
+  color: var(--muted);
+}
+
+.update .actions button:not(.primary) {
+  background: var(--page);
+}
+
+.update .update-notes {
+  max-height: 14rem;
+  overflow-y: auto;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.update .problem {
+  color: var(--problem);
+}
+
+.update progress {
+  width: 100%;
+  background: var(--page);
+}
+
+.update progress::-webkit-progress-bar {
+  background: var(--page);
+}

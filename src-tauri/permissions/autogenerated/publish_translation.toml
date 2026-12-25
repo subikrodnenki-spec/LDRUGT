@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-publish-translation"
+description = "Enables the publish_translation command without any pre-configured scope."
+commands.allow = ["publish_translation"]
+
+[[permission]]
+identifier = "deny-publish-translation"
+description = "Denies the publish_translation command without any pre-configured scope."
+commands.deny = ["publish_translation"]

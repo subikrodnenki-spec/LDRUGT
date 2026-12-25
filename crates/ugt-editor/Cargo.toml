@@ -1,0 +1,22 @@
+[package]
+name = "ugt-editor"
+description = "Работа над готовым переводом: правки, словарь, персонажи, повторный перевод и обмен памятью"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ugt-core.workspace = true
+ugt-database.workspace = true
+ugt-translation.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+ugt-rpgmaker-adapter.workspace = true
+
+[lints]
+workspace = true

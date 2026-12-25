@@ -1,0 +1,20 @@
+name: Проблема с программой или переводом
+description: Что-то не работает, игра сломалась или текст показан неправильно
+body:
+  - type: input
+    id: game
+    attributes:
+      label: Игра
+      description: Название и ссылка на страницу в Steam, если она есть
+  - type: textarea
+    id: problem
+    attributes:
+      label: Что случилось
+      description: Что вы нажали, что ожидали и что получилось. Снимок экрана можно перетащить прямо сюда
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия LDRUGT и видеокарта
+      placeholder: 0.1.3, GeForce RTX 3060

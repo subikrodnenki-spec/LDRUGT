@@ -1,0 +1,36 @@
+[package]
+name = "ugt-localization-builder"
+description = "Весь путь русификации: от проверки игры до установки перевода и возврата"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ugt-backup.workspace = true
+ugt-core.workspace = true
+ugt-game-scanner.workspace = true
+ugt-plugin-bridge.workspace = true
+ugt-translation.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+ugt-database.workspace = true
+ugt-renpy-adapter.workspace = true
+ugt-gamemaker-adapter.workspace = true
+ugt-godot-adapter.workspace = true
+ugt-rpgmaker-adapter.workspace = true
+ugt-sharing.workspace = true
+ugt-unity-adapter.workspace = true
+ugt-unreal-adapter.workspace = true
+ugt-unreal3-adapter.workspace = true
+sha2.workspace = true
+ugt-asset-extractor = { workspace = true, features = ["samples"] }
+zip.workspace = true
+
+[lints]
+workspace = true

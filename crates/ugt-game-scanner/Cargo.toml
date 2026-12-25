@@ -1,0 +1,26 @@
+[package]
+name = "ugt-game-scanner"
+description = "Анализ папки игры: движок, exe, античит, отпечаток, режим перевода"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ugt-core.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+ugt-asset-extractor = { workspace = true, features = ["samples"] }
+ugt-gamemaker-adapter.workspace = true
+ugt-godot-adapter.workspace = true
+ugt-renpy-adapter.workspace = true
+ugt-rpgmaker-adapter.workspace = true
+ugt-unity-adapter.workspace = true
+ugt-unreal-adapter.workspace = true
+ugt-unreal3-adapter.workspace = true
+
+[lints]
+workspace = true

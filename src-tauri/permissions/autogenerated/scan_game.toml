@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-scan-game"
+description = "Enables the scan_game command without any pre-configured scope."
+commands.allow = ["scan_game"]
+
+[[permission]]
+identifier = "deny-scan-game"
+description = "Denies the scan_game command without any pre-configured scope."
+commands.deny = ["scan_game"]

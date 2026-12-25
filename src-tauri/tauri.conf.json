@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "LDRUGT",
+  "mainBinaryName": "LDRUGT",
+  "identifier": "ugt.game-translator",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "LDRUGT",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 640,
+        "minHeight": 520,
+        "center": true,
+        "theme": "Dark",
+        "backgroundColor": "#141a22",
+        "decorations": false,
+        "scrollBarStyle": "fluentOverlay"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' http://cover.localhost; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
+    "publisher": "LDRUGT",
+    "shortDescription": "LDRUGT",
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Russian"],
+        "installerIcon": "icons/icon.ico",
+        "customLanguageFiles": { "Russian": "installer/Russian.nsh" },
+        "installerHooks": "installer/hooks.nsh"
+      }
+    }
+  }
+}

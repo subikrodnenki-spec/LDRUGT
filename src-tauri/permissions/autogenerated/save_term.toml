@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-term"
+description = "Enables the save_term command without any pre-configured scope."
+commands.allow = ["save_term"]
+
+[[permission]]
+identifier = "deny-save-term"
+description = "Denies the save_term command without any pre-configured scope."
+commands.deny = ["save_term"]

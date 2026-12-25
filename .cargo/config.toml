@@ -1,0 +1,21 @@
+# Библиотека времени выполнения C++ вшивается в программу: иначе не соберётся
+# движок перевода CTranslate2, а друзьям пришлось бы ставить её отдельно.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# CMake из Visual Studio Build Tools: его нет в PATH. Своё значение переменной
+# CMAKE, если она задана, важнее этого.
+[env]
+CMAKE = "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
+# Сборщик CMake для Rust выбрасывает из флагов оптимизацию, и модель переводит
+# в несколько раз медленнее. Переменную CL компилятор Microsoft читает сам.
+CL = "/O2 /Ob2 /DNDEBUG"
+
+# Перевод на видеокарте. Папку tools/cuda готовит scripts/prepare-gpu.py.
+CUDAToolkit_ROOT = { value = "tools/cuda", relative = true }
+CUDACXX = { value = "tools/cuda/bin/nvcc.exe", relative = true }
+# GeForce 10, 16/20 и 30/40. Для более новых карт код достраивает драйвер.
+CUDAARCHS = "61-real;75-real;86"
+# С генератором Visual Studio CMake не умеет CUDA без полной установки.
+CMAKE_GENERATOR = "Ninja"
+CMAKE_PROGRAM_PATH = "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja"

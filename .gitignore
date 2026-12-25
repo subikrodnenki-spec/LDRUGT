@@ -1,0 +1,13 @@
+/node_modules/
+/dist/
+/target/
+/src-tauri/gen/
+*.log
+/gpu/
+/models/
+/tools/cuda/
+/release-key-location.txt
+/release/
+__pycache__/
+/promo/
+/ROADMAP.md

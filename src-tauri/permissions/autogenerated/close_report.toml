@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-close-report"
+description = "Enables the close_report command without any pre-configured scope."
+commands.allow = ["close_report"]
+
+[[permission]]
+identifier = "deny-close-report"
+description = "Denies the close_report command without any pre-configured scope."
+commands.deny = ["close_report"]

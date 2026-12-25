@@ -1,0 +1,363 @@
+//! Unreal Engine 3. Текст лежит в папках `Localization/INT` обычными файлами,
+//! русский перевод ставится на место английского. Русские буквы берутся из
+//! шрифтов самой игры.
+
+mod fonts;
+mod lzo;
+mod package;
+#[cfg(test)]
+mod tests;
+mod text;
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use ugt_core::{
+    BuiltFile, DiskFiles, Engine, EngineAdapter, EngineFindings, GameFiles, InspectError,
+    LocalizeError, ScriptCounter, SourceString, StringId, TextAdapter, TextFormat, TextResource,
+    Translations, list_files,
+};
+
+use crate::text::{FONTS, Text};
+
+pub struct Unreal3Adapter;
+
+/// Папка английского языка. Остальные называются так же: `DEU`, `FRA`.
+const ENGLISH: &str = "INT";
+const RUSSIAN: &str = "RUS";
+/// Файл, в котором меню узнаёт свои шрифты.
+const MENU_FONTS: &str = "gfxui.int";
+
+impl EngineAdapter for Unreal3Adapter {
+    fn inspect(&self, root: &Path) -> Result<Option<EngineFindings>, InspectError> {
+        // Папка `Engine` есть и у Unreal 4, а вот языков внутри неё там нет.
+        if !root.join("Binaries").is_dir() || !root.join("Engine/Localization").is_dir() {
+            return Ok(None);
+        }
+        let mut folders = Vec::new();
+        for name in subfolders(root, "")? {
+            if name != "Engine" && name != "Binaries" {
+                language_folders(root, &name, 0, &mut folders)?;
+            }
+        }
+        let mut findings = EngineFindings::new(Engine::Unreal3);
+        findings.exe_name = program(root)?;
+
+        let mut scripts = ScriptCounter::default();
+        for folder in &folders {
+            let languages = subfolders(root, folder)?;
+            for path in &languages {
+                let name = path.rsplit('/').next().unwrap_or(path).to_uppercase();
+                if name == RUSSIAN && !list_files(root, path)?.is_empty() {
+                    findings.has_russian = true;
+                }
+                if name != ENGLISH && !findings.languages.contains(&name) {
+                    findings.languages.push(name);
+                    continue;
+                }
+                for path in list_files(root, path)?
+                    .into_iter()
+                    .filter(|path| is_text(path))
+                {
+                    let bytes = DiskFiles { root }.read(&path)?;
+                    for phrase in Text::parse(&bytes).phrases() {
+                        scripts.add(&phrase.text);
+                    }
+                    findings
+                        .text_files
+                        .push((PathBuf::from(path), TextFormat::UnrealText));
+                }
+            }
+        }
+        findings.languages.retain(|name| name != ENGLISH);
+        findings.languages.sort_unstable();
+        if findings.has_russian {
+            findings.blocker =
+                Some("в игре уже есть русский язык, его можно выбрать в её настройках".to_owned());
+            return Ok(Some(findings));
+        }
+        if findings.text_files.is_empty() {
+            findings.blocker = Some("в игре нет файлов с английским текстом".to_owned());
+            return Ok(Some(findings));
+        }
+        findings.judge(&scripts);
+        if findings.blocker.is_none() {
+            let files = DiskFiles { root };
+            let drawn = drawn_fonts(&files)?;
+            if drawn.is_empty() && menu_font(&files)?.is_none() {
+                findings.blocker = Some(
+                    "в шрифтах игры LDRUGT не нашёл русских букв, а добавить их в Unreal Engine 3 \
+                     пока не умеет"
+                        .to_owned(),
+                );
+            }
+            for path in drawn {
+                findings
+                    .text_files
+                    .push((PathBuf::from(path), TextFormat::UnrealFonts));
+            }
+        }
+        Ok(Some(findings))
+    }
+}
+
+/// Папки `Localization`: у самой игры и у каждого дополнения своя.
+fn language_folders(
+    root: &Path,
+    folder: &str,
+    depth: usize,
+    found: &mut Vec<String>,
+) -> Result<(), InspectError> {
+    const DEPTH: usize = 3;
+    for path in subfolders(root, folder)? {
+        if path.to_lowercase().ends_with("/localization") {
+            found.push(path);
+        } else if depth + 1 < DEPTH {
+            language_folders(root, &path, depth + 1, found)?;
+        }
+    }
+    Ok(())
+}
+
+fn subfolders(root: &Path, folder: &str) -> Result<Vec<String>, InspectError> {
+    let path = root.join(folder);
+    let mut found = Vec::new();
+    for entry in fs::read_dir(&path).map_err(InspectError::at(&path))? {
+        let entry = entry.map_err(InspectError::at(&path))?;
+        let is_folder = entry.file_type().map_err(InspectError::at(&path))?.is_dir();
+        if let (true, Ok(name)) = (is_folder, entry.file_name().into_string()) {
+            found.push(if folder.is_empty() {
+                name
+            } else {
+                format!("{folder}/{name}")
+            });
+        }
+    }
+    found.sort_unstable();
+    Ok(found)
+}
+
+/// Самая большая программа в `Binaries/Win32` или `Binaries/Win64`: рядом лежат
+/// только маленькие помощники.
+fn program(root: &Path) -> Result<Option<String>, InspectError> {
+    let mut found = Vec::new();
+    for folder in ["Binaries/Win32", "Binaries/Win64"] {
+        let path = root.join(folder);
+        if !path.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(&path).map_err(InspectError::at(&path))? {
+            let entry = entry.map_err(InspectError::at(&path))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.to_lowercase().ends_with(".exe") {
+                let size = entry.metadata().map_err(InspectError::at(&path))?.len();
+                found.push((size, format!("{folder}/{name}")));
+            }
+        }
+    }
+    Ok(found.into_iter().max().map(|(_, path)| path))
+}
+
+/// Тексты редактора уровней игрок не видит, а соглашения переводит только
+/// издатель.
+fn is_text(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    let Some(name) = name.strip_suffix(".int") else {
+        return false;
+    };
+    !["editor", "unrealed", "eula", "privacy", "terms"]
+        .iter()
+        .any(|word| name.contains(word))
+}
+
+/// Архивы, в которых могут лежать шрифты: их видно по названию.
+fn font_packages(files: &dyn GameFiles) -> Result<Vec<String>, InspectError> {
+    let mut found: Vec<_> = files
+        .list("")?
+        .into_iter()
+        .filter(|path| {
+            let path = path.to_lowercase();
+            let name = path.rsplit('/').next().unwrap_or(&path);
+            !path.starts_with("engine/")
+                && name.ends_with(".upk")
+                && (name.contains("font") || name == "startup.upk" || name.contains("gfx"))
+        })
+        .collect();
+    found.sort_unstable();
+    Ok(found)
+}
+
+/// Архивы с нарисованными шрифтами, где недостающие буквы есть в соседнем
+/// шрифте. Сжатые архивы UGT не пересобирает.
+fn drawn_fonts(files: &dyn GameFiles) -> Result<Vec<String>, InspectError> {
+    let mut found = Vec::new();
+    for path in font_packages(files)? {
+        if lzo::is_packed(&files.read_part(&path, 0, 16)?) {
+            continue;
+        }
+        let bytes = files.read(&path)?;
+        let size = bytes.len();
+        if package::Package::parse(bytes)
+            .is_some_and(|package| package.bytes.len() == size && fonts::can_replace(&package))
+        {
+            found.push(path);
+        }
+    }
+    Ok(found)
+}
+
+/// Что известно о шрифтах меню.
+struct MenuFonts {
+    /// Шрифт с русскими буквами.
+    russian: String,
+    /// Шрифты, в которых русских букв нет.
+    others: HashSet<String>,
+}
+
+fn menu_font(files: &dyn GameFiles) -> Result<Option<MenuFonts>, InspectError> {
+    let mut known = Vec::new();
+    for path in font_packages(files)? {
+        if let Some(package) = fonts::open(files.read(&path)) {
+            known.extend(fonts::menu_fonts(&package));
+        }
+    }
+    let russian = known.iter().find(|(_, has_russian)| *has_russian);
+    Ok(russian.map(|(name, _)| MenuFonts {
+        russian: name.clone(),
+        others: known
+            .iter()
+            .filter(|(name, _)| !known.contains(&(name.clone(), true)))
+            .map(|(name, _)| name.clone())
+            .collect(),
+    }))
+}
+
+impl MenuFonts {
+    /// `Compacta Bd BT,normal` станет `DFGGothicP-W5,normal`. Шрифты для цифр
+    /// остаются прежними: букв в них и не было.
+    fn change(&self, value: &str) -> Option<String> {
+        let (name, style) = value.split_once(',').unwrap_or((value, "normal"));
+        let is_for_numbers = value.to_lowercase().contains("cpu");
+        (self.others.contains(name.trim()) && !is_for_numbers)
+            .then(|| format!("{},{style}", self.russian))
+    }
+}
+
+impl TextAdapter for Unreal3Adapter {
+    /// У озвученных реплик в названии раздела последним стоит тот, кто говорит:
+    /// `vo_ep11_echo_jack/Subtitles[0]`.
+    fn speaker<'a>(&self, string: &'a SourceString) -> Option<&'a str> {
+        let (section, field) = string.id.key.split_once('/')?;
+        let (_, name) = section.rsplit_once('_')?;
+        (field.starts_with("Subtitles")
+            && name.len() > 2
+            && name.bytes().all(|byte| byte.is_ascii_alphabetic()))
+        .then_some(name)
+    }
+
+    fn extract(
+        &self,
+        files: &dyn GameFiles,
+        resources: &[TextResource],
+    ) -> Result<Vec<SourceString>, LocalizeError> {
+        let mut strings = Vec::new();
+        for path in paths(resources, TextFormat::UnrealText) {
+            for phrase in Text::parse(&files.read(path)?).phrases() {
+                strings.push(SourceString {
+                    id: id(path, &phrase.key),
+                    text: phrase.text,
+                    context: None,
+                });
+            }
+        }
+        Ok(strings)
+    }
+
+    fn build(
+        &self,
+        files: &dyn GameFiles,
+        resources: &[TextResource],
+        translations: &Translations,
+    ) -> Result<Vec<BuiltFile>, LocalizeError> {
+        let mut built = Vec::new();
+        for path in paths(resources, TextFormat::UnrealText) {
+            let phrases = Text::parse(&files.read(path)?).phrases();
+            let is_changed = phrases
+                .iter()
+                .any(|phrase| translations.contains_key(&id(path, &phrase.key)));
+            let is_menu = path.to_lowercase().ends_with(MENU_FONTS);
+            if !is_changed && (!is_menu || translations.is_empty()) {
+                continue;
+            }
+            let mut text = Text::parse(&files.read(path)?)
+                .with(|key| translations.get(&id(path, key)).cloned());
+            if is_menu && let Some(fonts) = menu_font(files)? {
+                text.replace_in(FONTS, |value| fonts.change(value));
+            }
+            built.push(BuiltFile {
+                relative_path: path.to_owned(),
+                bytes: text.into_bytes(),
+            });
+        }
+        if built.is_empty() {
+            return Ok(built);
+        }
+        for path in paths(resources, TextFormat::UnrealFonts) {
+            let bytes = fonts::open(files.read(path))
+                .and_then(|package| fonts::replaced(&package))
+                .ok_or_else(|| problem(path, "шрифты в нём записаны незнакомо"))?;
+            built.push(BuiltFile {
+                relative_path: path.to_owned(),
+                bytes,
+            });
+        }
+        Ok(built)
+    }
+
+    fn validate(
+        &self,
+        files: &dyn GameFiles,
+        resources: &[TextResource],
+        built: &[BuiltFile],
+    ) -> Result<(), LocalizeError> {
+        for file in built {
+            let path = file.relative_path.as_str();
+            let original = files.read(path)?;
+            let is_same = if paths(resources, TextFormat::UnrealFonts).any(|font| font == path) {
+                fonts::open(Ok(original))
+                    .is_some_and(|package| fonts::is_same_except_fonts(&package, &file.bytes))
+            } else {
+                let old = Text::parse(&original);
+                let phrases: HashSet<_> =
+                    old.phrases().into_iter().map(|phrase| phrase.key).collect();
+                old.skeleton(&phrases) == Text::parse(&file.bytes).skeleton(&phrases)
+            };
+            if !is_same {
+                return Err(problem(path, "кроме текста изменилось что-то ещё"));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn paths(resources: &[TextResource], format: TextFormat) -> impl Iterator<Item = &str> {
+    resources
+        .iter()
+        .filter(move |resource| resource.format == format)
+        .map(|resource| resource.relative_path.as_str())
+}
+
+fn id(path: &str, key: &str) -> StringId {
+    StringId {
+        resource: path.to_owned(),
+        key: key.to_owned(),
+    }
+}
+
+fn problem(path: &str, reason: &str) -> LocalizeError {
+    LocalizeError::Format {
+        path: PathBuf::from(path),
+        reason: reason.to_owned(),
+    }
+}

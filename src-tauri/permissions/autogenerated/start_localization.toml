@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-localization"
+description = "Enables the start_localization command without any pre-configured scope."
+commands.allow = ["start_localization"]
+
+[[permission]]
+identifier = "deny-start-localization"
+description = "Denies the start_localization command without any pre-configured scope."
+commands.deny = ["start_localization"]

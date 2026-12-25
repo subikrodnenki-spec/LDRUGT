@@ -1,0 +1,19 @@
+[package]
+name = "ugt-unity-adapter"
+description = "Всё, что относится только к Unity"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+memchr.workspace = true
+tracing.workspace = true
+ugt-asset-extractor.workspace = true
+ugt-core.workspace = true
+
+[dev-dependencies]
+ugt-asset-extractor = { workspace = true, features = ["samples"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

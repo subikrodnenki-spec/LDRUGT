@@ -1,0 +1,54 @@
+[package]
+name = "ugt-app"
+description = "Universal Game Translator: окно приложения и команды Tauri"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ugt"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+ugt-backup.workspace = true
+ugt-catalog.workspace = true
+ugt-core.workspace = true
+ugt-database.workspace = true
+ugt-editor.workspace = true
+ugt-font-engine.workspace = true
+ugt-game-scanner.workspace = true
+ugt-localization-builder.workspace = true
+ugt-model-runtime.workspace = true
+ugt-plugin-bridge.workspace = true
+ugt-renpy-adapter.workspace = true
+ugt-gamemaker-adapter.workspace = true
+ugt-godot-adapter.workspace = true
+ugt-rpgmaker-adapter.workspace = true
+ugt-report.workspace = true
+ugt-sharing.workspace = true
+ugt-steam.workspace = true
+ugt-translation.workspace = true
+ugt-unity-adapter.workspace = true
+ugt-update.workspace = true
+ugt-unreal-adapter.workspace = true
+ugt-unreal3-adapter.workspace = true
+serde.workspace = true
+tempfile.workspace = true
+tauri = { version = "2.13", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2.7"
+thiserror.workspace = true
+tracing.workspace = true
+tracing-appender.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+winreg.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

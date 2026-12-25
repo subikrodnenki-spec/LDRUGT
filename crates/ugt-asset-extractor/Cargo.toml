@@ -1,0 +1,23 @@
+[package]
+name = "ugt-asset-extractor"
+description = "Достаёт текст из файлов: JSON, XML, CSV и таблиц Unity Localization"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# Сборщик маленьких таблиц Unity для тестов.
+samples = []
+
+[dependencies]
+lz4_flex.workspace = true
+roxmltree.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+ugt-asset-extractor = { path = ".", features = ["samples"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-hide-translation"
+description = "Enables the hide_translation command without any pre-configured scope."
+commands.allow = ["hide_translation"]
+
+[[permission]]
+identifier = "deny-hide-translation"
+description = "Denies the hide_translation command without any pre-configured scope."
+commands.deny = ["hide_translation"]

@@ -1,0 +1,20 @@
+You prepare the character list for the Russian translation of a video game. You get numbered words found in the game, some with sample lines below them. For every number answer with one line: `number| kind | Russian spelling`.
+
+kind is one of:
+- woman: the name of a woman, a girl or a female creature
+- man: the name of a man, a boy or a male creature
+- unknown: a name of a character, but neither the name nor the lines tell who it is
+- none: not a character. Things, places, companies, days, brands, ordinary words
+
+Russian spelling is the name in Cyrillic, nominative case, the way an official Russian release would write it. Japanese names follow the usual Russian system: Shinji is «Синдзи». Do not explain anything.
+
+Example.
+1| Alice
+   Alice opened her umbrella.
+2| Friday
+   See you on Friday.
+3| Ren
+Answer:
+1| woman | Алиса
+2| none | Пятница
+3| unknown | Рен

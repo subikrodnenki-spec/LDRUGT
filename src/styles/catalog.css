@@ -1,0 +1,251 @@
+/* Каталог: картинка, описание, оценка, действие. */
+.catalog,
+.share-form,
+.recommendations {
+  display: grid;
+  gap: 1rem;
+}
+
+.offers li {
+  display: grid;
+  grid-template-columns: 13.5rem minmax(0, 1fr) 11.5rem 12.75rem;
+  gap: 1rem 1.5rem;
+  align-items: center;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.offers li:first-child {
+  padding-top: 0;
+}
+
+.offers h2 {
+  font-size: 1.125rem;
+}
+
+.page .offers p,
+.page .recommended p {
+  font-size: 0.875rem;
+}
+
+.offers li > .actions {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.offers li > .actions .quiet {
+  justify-self: center;
+  font-size: 0.875rem;
+}
+
+.entry-rating {
+  display: grid;
+  gap: 0.3rem;
+  justify-items: start;
+}
+
+.page .entry-rating p,
+.entry-rating legend {
+  font-size: 0.8125rem;
+}
+
+/* Слова другого игрока, а не программы. */
+.page .author-note {
+  margin: 0.4rem 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.recommended {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 1.5rem 1.375rem;
+}
+
+.recommended li {
+  display: grid;
+  grid-template-rows: auto auto auto auto 1fr auto;
+  gap: 0.3rem;
+}
+
+.recommended h3 {
+  margin-top: 0.4rem;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.recommended .actions {
+  margin-top: 0.5rem;
+}
+
+/* Оценки. */
+.star {
+  width: 1.15em;
+  height: 1.15em;
+  fill: var(--faint);
+}
+
+.star.full {
+  fill: var(--star);
+}
+
+.score {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.score b {
+  color: var(--text);
+}
+
+.stars {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.game-rating .stars {
+  justify-content: end;
+}
+
+.stars.closed {
+  gap: 0.15rem;
+  font-size: 1.125rem;
+}
+
+.stars legend {
+  margin-bottom: 0.3rem;
+  padding: 0;
+  color: var(--muted);
+}
+
+.stars label {
+  padding-right: 0.2rem;
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.stars:disabled label {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.stars input:focus-visible + .star {
+  border-radius: var(--corner);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Под курсором загораются все звёзды до выбранной. */
+.stars:enabled:hover .star {
+  fill: var(--star);
+}
+
+.stars:enabled label:hover ~ label .star {
+  fill: var(--faint);
+}
+
+/* Формы: поделиться переводом и сообщить о проблеме. */
+.share-form {
+  max-width: 44rem;
+  margin: 1rem 0;
+  padding: 1.25rem;
+  border-radius: var(--corner);
+  background: var(--field);
+}
+
+.share-form label {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--muted);
+}
+
+.share-form input:not([type="checkbox"], [type="radio"]),
+.share-form textarea {
+  background: var(--frame);
+}
+
+.share-form textarea {
+  resize: vertical;
+}
+
+.offers .share-form {
+  grid-column: 1 / -1;
+  max-width: none;
+  margin: 0;
+}
+
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.pictures:empty {
+  display: none;
+}
+
+.pictures figure {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+}
+
+.pictures img {
+  max-width: 100%;
+  max-height: 11rem;
+  border-radius: var(--corner);
+}
+
+.pictures.large img {
+  max-height: 30rem;
+}
+
+.report-facts {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.75rem;
+}
+
+.report-facts div {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.report-facts dt {
+  color: var(--muted);
+}
+
+.report-facts dd {
+  overflow-wrap: anywhere;
+}
+
+.reports li {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1.25rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+@media (max-width: 66rem) {
+  .offers li {
+    grid-template-columns: 11rem minmax(0, 1fr) 12.75rem;
+  }
+
+  .offers li > .entry-rating {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .offers li > .actions {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+}

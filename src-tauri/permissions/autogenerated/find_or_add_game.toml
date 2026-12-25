@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-find-or-add-game"
+description = "Enables the find_or_add_game command without any pre-configured scope."
+commands.allow = ["find_or_add_game"]
+
+[[permission]]
+identifier = "deny-find-or-add-game"
+description = "Denies the find_or_add_game command without any pre-configured scope."
+commands.deny = ["find_or_add_game"]

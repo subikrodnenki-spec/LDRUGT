@@ -1,0 +1,16 @@
+[package]
+name = "ugt-gamemaker-adapter"
+description = "Всё, что относится только к GameMaker"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ugt-core.workspace = true
+ugt-font-engine.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
