@@ -15,7 +15,7 @@ static MARKUP: LazyLock<Regex> = LazyLock::new(|| {
         r"|%\d+",                                  // %1
         r"|\$?\{[^{}\n]*\}",                       // {name}, ${name}
         r"|</?[A-Za-z#][^<>\n]*>",                 // <color=red>, </b>
-        r"|</>",                                   // конец любого тега в Unreal
+        r"|</?>",                                  // конец любого тега в Unreal, пауза
         r"|\$[A-Za-z]\b",                          // $A: значок в RPG Maker 2000
     ))
     .expect("выражение проверено тестами")
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn all_kinds_of_variables_are_found() {
-        let text = "\\c[6]{playerName}\\c[0] has %s, %1 and <color=red>${coins}</color>\\!";
+        let text = "\\c[6]{playerName}\\c[0] has %s, %1 and <color=red>${coins}</color>\\!<>";
         let mut expected = vec![
             "\\c[6]",
             "{playerName}",
@@ -121,6 +121,7 @@ mod tests {
             "${coins}",
             "</color>",
             "\\!",
+            "<>",
         ];
         expected.sort_unstable();
         assert_eq!(inventory(text), expected);

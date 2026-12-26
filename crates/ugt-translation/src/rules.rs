@@ -7,10 +7,16 @@ use ugt_core::{
 };
 
 use crate::markup::{self, Piece};
-use crate::{Issue, check, check_human, gender};
+use crate::{Issue, check, check_human, gender, polish};
 
 /// Такой перевод помещается почти всегда: «OK» и «Хорошо».
 const ALWAYS_FITS: usize = 10;
+
+/// Прежняя версия программы ошиблась там, где эта уже знает ответ.
+fn is_outdated(source: &str, translation: &str) -> bool {
+    polish::common(source).is_some_and(|known| known != translation)
+        || polish::keep_letters_at_numbers(source, translation.to_owned()) != translation
+}
 
 /// Проверка готовых переводов одной игры.
 #[derive(Debug, Clone, Copy)]
@@ -48,6 +54,11 @@ impl Checker<'_> {
         let issue = if found.status == ReviewStatus::Reviewed {
             check_human(source, &found.text).ok()?;
             None
+        } else if crate::lines::is_key(source) {
+            // Прежние версии переводили и названия кнопок.
+            return None;
+        } else if found.origin == Origin::Model && is_outdated(source, &found.text) {
+            return None;
         } else {
             let issue = self.issue(source, speaker, &found.text);
             if issue.is_some_and(Issue::is_fatal) {

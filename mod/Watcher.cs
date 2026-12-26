@@ -30,12 +30,14 @@ namespace Ugt
 
         public void LateUpdate()
         {
+            Limits.Reset();
             var now = Time.unscaledTime;
             if (now < next || failures > MostFailures) return;
             next = now + Pause;
             if (Labels.Count > Limit) Labels.Clear();
             LookAt(Mesh, true, now);
             LookAt(Plain, false, now);
+            Ahead.Look(now, Mesh, Plain);
         }
 
         private static void LookAt(string kind, bool isMesh, float now)

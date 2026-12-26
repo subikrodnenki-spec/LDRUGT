@@ -20,8 +20,8 @@ const TITLES: [&str; 7] = ["Mr", "Mrs", "Ms", "Miss", "Dr", "Sir", "Lady"];
 
 /// Реже встречается случайное слово с большой буквы, а не имя.
 const MIN_MENTIONS: usize = 3;
-/// Больше персонажей модели не показать: длинный список мешает переводу.
-const MAX_NAMES: usize = 60;
+/// В просьбе стоят только те, о ком в ней речь, но спросить надо обо всех.
+const MAX_NAMES: usize = 120;
 const NAMES_IN_QUESTION: usize = 12;
 const SAMPLES: usize = 2;
 /// Столько свидетельств хватает, чтобы не спрашивать модель.
@@ -82,7 +82,7 @@ pub fn find_characters(
                 Err(error) => tracing::warn!(%error, "персонажи не определены"),
             }
         };
-        // Вопросов не больше пяти, поэтому они задаются сразу все.
+        // Вопросов не больше десяти, поэтому они задаются сразу все.
         thread::scope(|scope| {
             for (names, answers) in candidates
                 .chunks(NAMES_IN_QUESTION)

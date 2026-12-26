@@ -120,6 +120,43 @@ fn draft_is_recalled_only_for_the_same_unchanged_string() {
 }
 
 #[test]
+fn old_drafts_of_button_letters_are_removed() {
+    let world = World::new();
+    let button = string("1/name", "X", None);
+    let word = string("2/name", "Up", None);
+    world.save(&button, "И");
+    world.save(&word, "Вверх");
+    world
+        .database
+        .save_strings(&world.version, &[button, word])
+        .expect("строки сохраняются");
+    let connection = Connection::open(world.dir.path().join("ugt.db")).expect("база есть");
+    let left: Vec<String> = connection
+        .prepare("SELECT translated_text FROM translations")
+        .and_then(|mut found| found.query_map([], |row| row.get(0))?.collect())
+        .expect("переводы читаются");
+    assert_eq!(left, ["Вверх"]);
+}
+
+#[test]
+fn draft_made_without_the_speaker_is_done_again() {
+    let world = World::new();
+    let unknown = string("1/name", "I'm ready", None);
+    world.save(&unknown, "Я готов");
+    let rita = string("1/name", "I'm ready", Some("Rita"));
+    assert_eq!(world.recall(world.game, &rita), None);
+    world.save(&rita, "Я готова");
+    assert_eq!(world.recall(world.game, &rita).as_deref(), Some("Я готова"));
+
+    // Перевод мог и не измениться.
+    let gus = string("2/name", "Hi", None);
+    world.save(&gus, "Привет");
+    let gus = string("2/name", "Hi", Some("Gus"));
+    world.save(&gus, "Привет");
+    assert_eq!(world.recall(world.game, &gus).as_deref(), Some("Привет"));
+}
+
+#[test]
 fn reviewed_translation_is_shared_between_games_with_the_same_context() {
     let world = World::new();
     world.save(&string("1", "Hi", Some("Боб")), "Привет");

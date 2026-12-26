@@ -26,6 +26,12 @@ pub fn has_exe_extension(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
 }
 
+/// Запускатель, а не сама игра.
+pub fn is_launcher(path: &Path) -> bool {
+    path.file_stem()
+        .is_some_and(|name| name.to_string_lossy().to_lowercase().contains("launcher"))
+}
+
 /// Главный файл игры: названный движком, затем `Game.exe`, затем похожий на
 /// название папки, затем самый большой.
 /// Движок может назвать и файл во вложенной папке.

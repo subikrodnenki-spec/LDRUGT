@@ -38,6 +38,7 @@ namespace UnityEngine
         public override bool Equals(object other) { return false; }
         public override int GetHashCode() { return 0; }
     }
+    public sealed class Resources { public static Object[] FindObjectsOfTypeAll(System.Type type) { return null; } }
     public enum HideFlags { HideAndDontSave = 61 }
     public class Component : Object
     {
@@ -58,7 +59,7 @@ namespace UnityEngine
         public static float Round(float f) { return 0; }
         public static float Clamp(float value, float min, float max) { return 0; }
     }
-    public static class Time { public static float unscaledTime { get { return 0; } } }
+    public static class Time { public static int frameCount { get { return 0; } } public static float unscaledTime { get { return 0; } } }
     public sealed class GameObject : Object
     {
         public GameObject(string name) { }

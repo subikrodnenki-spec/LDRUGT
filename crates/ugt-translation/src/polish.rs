@@ -1,9 +1,18 @@
 //! Подготовка фразы для модели и мелкие исправления после неё.
 
+use std::sync::LazyLock;
+
+use regex::{NoExpand, Regex};
+
 use crate::shout;
 
+/// Одна большая буква вплотную к числу: `1H`, `2H`. Число может быть скрытым.
+static LETTER_AT_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(\{#[C-\\]\}|\b\d+)([A-Z])\b").expect("выражение проверено тестами")
+});
+
 /// Слова меню, которые модель без контекста переводит неверно.
-const COMMON: [(&str, &str); 102] = [
+const COMMON: [(&str, &str); 103] = [
     ("about", "Об игре"),
     ("apply", "Применить"),
     ("attack", "Атака"),
@@ -97,6 +106,7 @@ const COMMON: [(&str, &str); 102] = [
     ("shop", "Магазин"),
     ("skill", "Навык"),
     ("sound", "Звук"),
+    ("space", "Пробел"),
     ("start", "Начать"),
     ("start game", "Начать игру"),
     ("upgrade", "Улучшить"),
@@ -124,6 +134,11 @@ pub fn common(source: &str) -> Option<String> {
     let (_, translation) = COMMON
         .iter()
         .find(|(english, _)| english.eq_ignore_ascii_case(word))?;
+    // «OFF» слишком короткое слово, чтобы по нему судить о любой строке, но в
+    // этом списке сокращений вроде HP нет.
+    if word.len() > 1 && !word.contains(|c: char| c.is_ascii_lowercase()) {
+        return Some(match_source(source, &translation.to_uppercase()));
+    }
     Some(match_source(source, translation))
 }
 
@@ -135,6 +150,20 @@ fn spaced_word(source: &str) -> Option<String> {
             letter.len() == 1 && letter.bytes().all(|byte| byte.is_ascii_alphabetic())
         });
     is_spaced.then(|| letters.concat())
+}
+
+/// «1H» на оружии значит «одноручное», а модель видит здесь здоровье и пишет
+/// «1Здоровья». Что значит буква, знает только игра, поэтому она остаётся.
+/// Короткие слова вроде «10млн» вместо `10M` правильные.
+pub fn keep_letters_at_numbers(source: &str, translation: String) -> String {
+    let mut text = translation;
+    for found in LETTER_AT_NUMBER.captures_iter(source) {
+        let word = format!(r"{}[А-Яа-яЁё]{{5,}}", regex::escape(&found[1]));
+        if let Ok(word) = Regex::new(&word) {
+            text = word.replace(&text, NoExpand(&found[0])).into_owned();
+        }
+    }
+    text
 }
 
 /// Приводит фразу к виду, на котором обучена модель.
@@ -193,6 +222,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn letters_at_numbers_are_not_words() {
+        let keep = |source, text: &str| keep_letters_at_numbers(source, text.to_owned());
+        assert_eq!(
+            keep("Dagger<b>  {#D}H</b>", "Кинжал<b> {#D}Здоровья</b>"),
+            "Кинжал<b> {#D}H</b>"
+        );
+        assert_eq!(keep("Sword (2H)", "Меч (2Здоровья)"), "Меч (2H)");
+        for (source, text) in [
+            ("10M gold", "10млн золота"),
+            ("Sword 1H", "Меч 1H"),
+            ("5 HP left", "Осталось 5 здоровья"),
+        ] {
+            assert_eq!(keep(source, text), text);
+        }
+    }
+
+    #[test]
     fn end_and_case_follow_the_original() {
         for (source, translation, expected) in [
             ("What?!", "Что?", "Что?!"),
@@ -213,6 +259,8 @@ mod tests {
     fn common_words_do_not_need_the_model() {
         assert_eq!(common("Yes!").as_deref(), Some("Да!"));
         assert_eq!(common("no").as_deref(), Some("нет"));
+        assert_eq!(common("OFF").as_deref(), Some("ВЫКЛ"));
+        assert_eq!(common("NO!").as_deref(), Some("НЕТ!"));
         assert_eq!(common("Yes sir"), None);
         assert_eq!(
             common("PRESS ANY KEY...").as_deref(),

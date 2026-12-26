@@ -16,14 +16,18 @@ function Invoke-Compiler([string[]]$Options) {
     & $csc.FullName @common @Options
     if ($LASTEXITCODE -ne 0) { throw 'Мод не собрался' }
 }
+$system = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\System.dll"; $translator = "$out\XUnity.AutoTranslator.Plugin.Core.dll"
+Invoke-Compiler "/out:$translator", "$mod\server\Refs.cs"
+Invoke-Compiler "/out:$mod\server\UgtServer.dll", "/reference:$system", "/reference:$translator", "$mod\server\UgtServer.cs"
+
 $unity = "$out\UnityEngine.CoreModule.dll"; $tmp = "$out\Unity.TextMeshPro.dll"; $loader = "$out\BepInEx.dll"; $font = "$out\UnityEngine.TextRenderingModule.dll"
 Invoke-Compiler '/define:UNITY', "/out:$unity", "$mod\Refs.cs"
 Invoke-Compiler '/define:FONT', "/out:$font", "/reference:$unity", "$mod\Refs.cs"
 Invoke-Compiler '/define:TMP', "/out:$tmp", "/reference:$unity", "$mod\Refs.cs"
 Invoke-Compiler '/define:BEPINEX', "/out:$loader", "/reference:$unity", "$mod\Refs.cs"
-Invoke-Compiler "/out:$mod\UgtText.dll", "/reference:$unity", "/reference:$tmp", "/reference:$loader", "/reference:$font",
+Invoke-Compiler "/out:$mod\UgtText.dll", "/reference:$unity", "/reference:$tmp", "/reference:$loader", "/reference:$font", "/reference:$translator",
     "$mod\UgtText.cs", "$mod\Swaps.cs", "$mod\Fonts.cs", "$mod\Letters.cs", "$mod\Spacing.cs", "$mod\Fitting.cs", "$mod\Reflect.cs",
-    "$mod\Watcher.cs", "$mod\Label.cs", "$mod\Original.cs", "$mod\Members.cs", "$mod\Cyrillic.cs"
+    "$mod\Watcher.cs", "$mod\Ahead.cs", "$mod\Label.cs", "$mod\Original.cs", "$mod\Members.cs", "$mod\Cyrillic.cs"
 
 $cpp = "$mod\il2cpp"; $stub = "$cpp\Refs.cs"
 $system = "$out\Il2Cppmscorlib.dll"; $interop = "$out\Il2CppInterop.Runtime.dll"; $base = "$out\base\Il2CppInterop.Runtime.dll"
@@ -36,11 +40,11 @@ Invoke-Compiler '/define:INTEROP', "/out:$interop", "/reference:$system", '/unsa
 Invoke-Compiler '/define:UNITY', "/out:$unity", "/reference:$interop", "/reference:$system", $stub
 Invoke-Compiler '/define:CORE', "/out:$core", $stub
 Invoke-Compiler '/define:LOADER', "/out:$loader", "/reference:$core", "/reference:$interop", $stub
-Invoke-Compiler '/define:IL2CPP', "/out:$cpp\UgtText.dll", "/reference:$unity", "/reference:$system", "/reference:$interop", "/reference:$core", "/reference:$loader",
-    "$cpp\UgtText.cs", "$cpp\Fonts.cs", "$mod\Letters.cs", "$mod\Watcher.cs", "$mod\Label.cs", "$mod\Original.cs", "$mod\Members.cs", "$mod\Cyrillic.cs"
+Invoke-Compiler '/define:IL2CPP', "/out:$cpp\UgtText.dll", "/reference:$unity", "/reference:$system", "/reference:$interop", "/reference:$core", "/reference:$loader", "/reference:$translator",
+    "$cpp\UgtText.cs", "$cpp\Fonts.cs", "$mod\Letters.cs", "$mod\Watcher.cs", "$mod\Ahead.cs", "$mod\Label.cs", "$mod\Original.cs", "$mod\Members.cs", "$mod\Cyrillic.cs"
 $preloader = "$out\BepInEx.Preloader.Core.dll"
 Invoke-Compiler '/define:PRELOADER', "/out:$preloader", "/reference:$core", $stub
 Invoke-Compiler '/unsafe', "/out:$cpp\UgtX86.dll", "/reference:$interop", "/reference:$core", "/reference:$preloader", "$cpp\ShortFields.cs"
 
 Remove-Item -Recurse $out
-Get-Item "$mod\UgtText.dll", "$cpp\UgtText.dll", "$cpp\UgtX86.dll" | Select-Object FullName, Length
+Get-Item "$mod\UgtText.dll", "$mod\server\UgtServer.dll", "$cpp\UgtText.dll", "$cpp\UgtX86.dll" | Select-Object FullName, Length

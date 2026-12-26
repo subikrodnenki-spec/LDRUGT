@@ -1,5 +1,5 @@
 //! Настройки модов. Имена параметров сверены с кодом `XUnity.AutoTranslator`
-//! 5.6.4 (`Settings.cs`, `CustomTranslateEndpoint.cs`).
+//! 5.6.4 (`Settings.cs`) и `mod/server/UgtServer.cs`.
 
 use ugt_core::GameId;
 
@@ -15,10 +15,13 @@ pub const LOADER_CONFIG: &str = "BepInEx/config/BepInEx.cfg";
 /// `HandleRichText` выключен, иначе мод режет строку по тегам и переводит
 /// обрывки: «Gain <b>2 Strength</b>» пришло бы как «Gain» и «2 Strength». Теги
 /// сохраняет сам UGT.
+///
+/// `IgnoreWhitespaceInDialogue` выключен, иначе мод склеивает строки списков и
+/// меню в одну.
 pub fn translator(game: GameId) -> String {
     format!(
         "[Service]\n\
-         Endpoint=CustomTranslate\n\
+         Endpoint=LDRUGT\n\
          FallbackEndpoint=\n\
          \n\
          [General]\n\
@@ -30,12 +33,11 @@ pub fn translator(game: GameId) -> String {
          UseStaticTranslations=False\n\
          TemplateAllNumberAway=True\n\
          HandleRichText=False\n\
+         IgnoreWhitespaceInDialogue=False\n\
          FallbackFontTextMeshPro=Tahoma\n\
          \n\
          [Custom]\n\
-         Url=http://127.0.0.1:{}/translate/{game}\n\
-         EnableShortDelay=True\n\
-         DisableSpamChecks=True\n",
+         Url=http://127.0.0.1:{}/translate/{game}\n",
         port()
     )
 }

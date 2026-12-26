@@ -11,6 +11,7 @@
 //    что текст другой, и она дорисовывает его.
 // 5. Реплику, которую игра печатает по буквам, нужно открыть до конца русского
 //    текста, а не английского. Это и надписи без TextMesh Pro: см. `Label.cs`.
+// 6. Скрытые надписи переводятся заранее: см. `Ahead.cs`.
 //
 // Файлы игры мод не меняет.
 using System;
@@ -134,7 +135,7 @@ namespace Ugt
         public void Watch(TMP_Text text)
         {
             string last;
-            if (!HasWord(text.text) || (reminded.TryGetValue(text, out last) && last == text.text)) return;
+            if (!English.IsIn(text.text) || (reminded.TryGetValue(text, out last) && last == text.text)) return;
             waiting[text] = Time.unscaledTime + Delay;
         }
 
@@ -153,18 +154,6 @@ namespace Ugt
                 text.text = current;
             }
             due.Clear();
-        }
-
-        private static bool HasWord(string text)
-        {
-            if (text == null) return false;
-            var letters = 0;
-            foreach (var letter in text)
-            {
-                letters = (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z') ? letters + 1 : 0;
-                if (letters == 2) return true;
-            }
-            return false;
         }
     }
 

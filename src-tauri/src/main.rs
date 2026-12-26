@@ -28,6 +28,19 @@ const DATA_DIR_VARIABLE: &str = "UGT_DATA_DIR";
 /// Дальше идёт папка данных, ответ это код выхода.
 const TRANSLATIONS_QUESTION: &str = "--has-translated-games";
 
+fn show_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let shown = window
+        .unminimize()
+        .and_then(|()| window.show())
+        .and_then(|()| window.set_focus());
+    if let Err(error) = shown {
+        tracing::warn!(%error, "окно не показалось");
+    }
+}
+
 fn main() {
     let mut arguments = std::env::args_os().skip(1);
     if arguments
@@ -37,6 +50,13 @@ fn main() {
         let data_dir = PathBuf::from(arguments.next().unwrap_or_default());
         std::process::exit(setup::has_translated_games(&data_dir).into());
     }
+    // Второе окно мешало бы первому: они меняли бы одни и те же игры. После
+    // обновления прежняя программа ещё закрывается, и ждать нужно её.
+    if std::env::args_os().any(|name| name == updates::AFTER_UPDATE) {
+        updates::wait_for_old_version();
+    } else if ugt_plugin_bridge::show_running(ugt_plugin_bridge::port()) {
+        return;
+    }
     updates::finish();
     let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -45,7 +65,12 @@ fn main() {
                 Some(path) => PathBuf::from(path),
                 None => app.path().app_local_data_dir()?,
             };
-            app.manage(AppState::start(&data_dir, logging::init));
+            let state = AppState::start(&data_dir, logging::init);
+            if let Ok(live) = &state.live {
+                let app = app.handle().clone();
+                live.translator.on_second_start(move || show_window(&app));
+            }
+            app.manage(state);
             setup::resume_downloads(app.handle());
             Ok(())
         })

@@ -16,7 +16,7 @@ use serde::Serialize;
 use thiserror::Error;
 use ugt_backup::{BackupError, OriginalFiles};
 use ugt_core::{
-    BuiltFile, CancelToken, Cast, DiskFiles, Engine, GameFiles, GameId, Installation, JobId,
+    BuiltFile, CancelToken, Cast, DiskFiles, Engine, Game, GameFiles, GameId, Installation, JobId,
     JobState, LocalizationStore, LocalizeError, ScanReport, SourceString, StorageError, Support,
     TextAdapter, Translations, VersionId,
 };
@@ -29,11 +29,11 @@ use ugt_translation::{
 use uuid::Uuid;
 
 pub use changes::Changes;
-pub use patch::GameUpdate;
 use patch::Patch;
+pub use patch::{GameUpdate, Lost};
 pub use plugin::PluginPlan;
-use progress::Tracker;
 pub use progress::{Progress, Summary};
+use progress::{Restarts, Tracker};
 
 #[derive(Debug, Error)]
 pub enum BuildError {
@@ -45,6 +45,8 @@ pub enum BuildError {
     ModNotAccepted,
     #[error("в игре нет установленного перевода")]
     NotInstalled,
+    #[error("файлов игры нет на диске, возвращать нечего. Готовый перевод сохранён в LDRUGT")]
+    NothingToRestore,
     #[error("в файлах игры не нашлось текста для перевода")]
     NoText,
     #[error("не нашлось ни одной переведённой строки")]
@@ -74,11 +76,10 @@ impl From<PluginError> for BuildError {
     }
 }
 
+const GAME_IS_GONE: &str = "её файлов нет на диске. Установите игру заново";
+
 /// Столько новых строк бывает в обновлении игры, а не в пропущенных фразах.
 const MANY_NEW_LINES: usize = 100;
-
-/// Сколько раз за один перевод модель можно запустить заново.
-const RESTARTS: usize = 2;
 
 /// Загружает модель перед переводом: до этого она память не занимает.
 pub type LoadModel<'a> = dyn Fn() -> Result<Arc<dyn TranslationProvider>, String> + Sync + 'a;
@@ -152,6 +153,7 @@ impl Localizer<'_> {
             Support::Plugin => None,
             Support::Files => Some(self.adapter(&subject.report)?),
         };
+        ugt_backup::ensure_writable(&subject.report.install_path)?;
 
         let job = self.store.start_job(&subject.version)?;
         let result = match adapter {
@@ -170,16 +172,38 @@ impl Localizer<'_> {
     }
 
     /// Возвращает оригинальные файлы.
-    pub fn uninstall(&self, game: GameId) -> Result<Restored, BuildError> {
+    pub fn uninstall(&self, id: GameId) -> Result<Restored, BuildError> {
+        self.remove(id, false)
+    }
+
+    /// `renewing`: перевод сейчас же поставят снова.
+    fn remove(&self, id: GameId, renewing: bool) -> Result<Restored, BuildError> {
         let installation = self
             .store
-            .installation(game)?
+            .installation(id)?
             .ok_or(BuildError::NotInstalled)?;
-        let game = self.store.game(game)?;
+        let game = self.store.game(id)?;
+        self.restore(&game, &installation, renewing)
+            .map_err(|error| {
+                let update = self.update(&game, &installation);
+                if update.is_ok_and(|update| update.lost == Some(Lost::Game)) {
+                    tracing::warn!(%error, game = game.title, "игру удалили");
+                    return BuildError::NothingToRestore;
+                }
+                error
+            })
+    }
+
+    fn restore(
+        &self,
+        game: &Game,
+        installation: &Installation,
+        renewing: bool,
+    ) -> Result<Restored, BuildError> {
         ugt_backup::ensure_not_running(&game.exe_path)?;
         let mut backup = installation.backup.clone();
         let kept_loader = plugin::is_plugin(&backup)
-            && ugt_plugin_bridge::clean_up(&game.install_path, &mut backup)?.kept_loader;
+            && ugt_plugin_bridge::clean_up(&game.install_path, &mut backup, renewing)?.kept_loader;
         if !plugin::is_plugin(&backup) {
             self.remove_traces(game.engine, &game.install_path)?;
         }
@@ -188,7 +212,7 @@ impl Localizer<'_> {
             kept_loader,
         };
         self.settle(game.engine, &game.install_path);
-        self.store.finish_installation(&installation)?;
+        self.store.finish_installation(installation)?;
         // Рядом с копией мода лежит то, что он сам создал во время игры.
         if restored.left_alone.is_empty() && !plugin::is_plugin(&backup) {
             ugt_backup::discard(&installation.backup, self.backups);
@@ -237,7 +261,11 @@ impl Localizer<'_> {
         if let Some(installed) = &installed
             && patch::replaces_files(&installed.backup)
         {
-            if !self.update(&game, installed)?.updated {
+            let update = self.update(&game, installed)?;
+            if update.lost == Some(Lost::Game) {
+                return Err(BuildError::Unsupported(GAME_IS_GONE.to_owned()));
+            }
+            if !update.updated && update.lost.is_none() {
                 return Ok(Subject {
                     version: installed.version.clone(),
                     report: self.store.version_report(&installed.version)?,
@@ -461,7 +489,8 @@ impl Localizer<'_> {
             return Ok(translations);
         }
 
-        let mut restarts = 0;
+        let mut restarts = Restarts::new(translations.len());
+        let left = summary.left;
         loop {
             let model = load_model().map_err(BuildError::Model)?;
             tracker.check()?;
@@ -478,11 +507,12 @@ impl Localizer<'_> {
             );
             match result {
                 Err(BuildError::Translation(error))
-                    if restarts < RESTARTS && !model.is_working() =>
+                    if !model.is_working() && restarts.is_allowed(translations.len()) =>
                 {
                     // Готовые строки сохранены, поэтому работа продолжится с них.
-                    restarts += 1;
-                    tracing::warn!(%error, restarts, "модель закрылась, запускаю её заново");
+                    // Оставшиеся на английском модель спросят снова.
+                    summary.left = left;
+                    tracing::warn!(%error, ready = translations.len(), "запускаю модель заново");
                 }
                 result => return result.map(|()| translations),
             }

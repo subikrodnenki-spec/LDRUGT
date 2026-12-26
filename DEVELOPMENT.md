@@ -192,7 +192,7 @@ npm run release-key
 6. Создать выпуск с тремя файлами из папки `release`. Программа `gh` публикует его, только когда все файлы загружены:
 
 ```powershell
-gh release create v0.1.5 release/LDRUGT-0.1.5.update release/latest.json release/LDRUGT-setup.exe --title "LDRUGT 0.1.5" --notes-file github/RELEASE.md --latest
+gh release create v0.1.6 release/LDRUGT-0.1.6.update release/latest.json release/LDRUGT-setup.exe --title "LDRUGT 0.1.6" --notes-file github/RELEASE.md --latest
 ```
 
 После этого окно «Вышло обновление» появится у всех. Выпуск без `latest.json` программа не заметит, а пробный (pre-release) игрокам не предлагается.

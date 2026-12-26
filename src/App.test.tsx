@@ -101,7 +101,7 @@ const gamePage = (translatedAt: () => string | null) => ({
   get_model_status: () => model,
   get_game_fonts: () => ({ kind: "after_launch" }),
   get_job_progress: () => null,
-  get_game_update: () => ({ updated: false, blocked: null }),
+  get_game_update: () => ({ updated: false, blocked: null, lost: null }),
   get_updated_games: () => [],
 });
 
@@ -316,7 +316,7 @@ test("после обновления игры предлагает переве
   const start = vi.fn();
   mockCommands({
     ...gamePage(() => "2026-12-22T10:00:00.000Z"),
-    get_game_update: () => ({ updated, blocked: null }),
+    get_game_update: () => ({ updated, blocked: null, lost: null }),
     get_updated_games: () => [game.id],
     start_localization: start,
     get_job_progress: () => job,
@@ -347,7 +347,7 @@ test("после обновления игры предлагает переве
 test("не предлагает переводить обновлённую игру с античитом", async () => {
   mockCommands({
     ...gamePage(() => "2026-12-22T10:00:00.000Z"),
-    get_game_update: () => ({ updated: true, blocked: "в игре есть античит (BattlEye)" }),
+    get_game_update: () => ({ updated: true, blocked: "в игре есть античит (BattlEye)", lost: null }),
   });
   render(<App />);
 
@@ -355,6 +355,29 @@ test("не предлагает переводить обновлённую иг
   expect(await screen.findByText(/больше нельзя: в игре есть античит/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Перевести новое" })).toBeNull();
   expect(screen.getByRole("button", { name: "Вернуть оригинал" })).toBeTruthy();
+});
+
+test("удалённую игру не называет обновившейся", async () => {
+  let lost: "game" | "translation" = "game";
+  const start = vi.fn();
+  mockCommands({
+    ...gamePage(() => "2026-12-22T10:00:00.000Z"),
+    get_game_update: () => ({ updated: false, blocked: null, lost }),
+    start_localization: start,
+  });
+  const page = render(<App />);
+
+  fireEvent.click(await screen.findByText("Подземелье"));
+  expect(await screen.findByText(/Файлов игры на диске больше нет/)).toBeTruthy();
+  expect(screen.queryByText(/вышло её обновление/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Играть" })).toHaveProperty("disabled", true);
+  page.unmount();
+
+  lost = "translation";
+  render(<App />);
+  fireEvent.click(await screen.findByText("Подземелье"));
+  fireEvent.click(await screen.findByRole("button", { name: "Поставить перевод снова" }));
+  expect(start).toHaveBeenCalledOnce();
 });
 
 test("отменяет перевод, начатый до открытия экрана", async () => {
@@ -500,7 +523,7 @@ test("текст из файлов переводится до установк�
   render(<App />);
 
   fireEvent.click(await screen.findByText("Подземелье"));
-  expect(await screen.findByText(/нашёл в файлах игры 7\s202 строк/)).toBeTruthy();
+  expect(await screen.findByText(/LDRUGT переведёт заранее/)).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: /Это одиночная игра/ }));
   fireEvent.click(screen.getByRole("button", { name: "Русифицировать" }));
   const translating = (done: number): JobStatus => ({
@@ -544,7 +567,7 @@ test("с установленным модом видно, как играть �
   render(<App />);
 
   fireEvent.click(await screen.findByText("Подземелье"));
-  expect(await screen.findByText(/не закрывайте LDRUGT/)).toBeTruthy();
+  expect(await screen.findByText(/поэтому не закрывайте его/)).toBeTruthy();
   expect(screen.getByText(/выберите английский язык/)).toBeTruthy();
   expect(await screen.findByText(/сейчас не переводятся: порт занят/)).toBeTruthy();
 

@@ -63,6 +63,8 @@ pub enum CommandError {
     Update(#[from] UpdateError),
     #[error("сейчас идёт перевод или скачивается модель. Обновитесь, когда это закончится")]
     BusyForUpdate,
+    #[error("файлов игры нет на диске. Установите игру заново")]
+    GameIsGone,
     #[error("обновление поставлено, но программа не открылась сама. Закройте её и откройте снова")]
     RestartByHand(std::io::Error),
     #[error("сайт не открылся: {0}")]
@@ -322,13 +324,15 @@ pub async fn uninstall_translation(
     id: GameId,
     state: State<'_, AppState>,
 ) -> Result<Restored, CommandError> {
-    if state.jobs.is_running() {
-        return Err(CommandError::Busy);
-    }
     let database = database(&state)?;
     let scanner = Arc::clone(&state.scanner);
     let jobs = Arc::clone(&state.jobs);
-    Ok(in_background(move || jobs.localizer(&database, &scanner).uninstall(id)).await??)
+    let restoring = jobs.begin_restoring().ok_or(CommandError::Busy)?;
+    Ok(in_background(move || {
+        let _restoring = restoring;
+        jobs.localizer(&database, &scanner).uninstall(id)
+    })
+    .await??)
 }
 
 /// Запускает игру, которую добавил сам пользователь. Игру из Steam запускает
@@ -340,6 +344,9 @@ pub async fn launch_game(id: GameId, state: State<'_, AppState>) -> Result<(), C
         Ok((database.game(id)?, uses_mod))
     })
     .await?;
+    if !game.exe_path.is_file() {
+        return Err(CommandError::GameIsGone);
+    }
     if let (true, Ok(live)) = (uses_mod && game.translated_at.is_some(), &state.live) {
         let translator = Arc::clone(&live.translator);
         // Пока игра открывается, модель успеет загрузиться.

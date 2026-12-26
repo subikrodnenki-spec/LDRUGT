@@ -39,7 +39,10 @@ impl Issue {
 
     /// Вторая попытка модели может это исправить.
     pub(crate) const fn is_worth_asking(self) -> bool {
-        matches!(self, Self::Gender | Self::Term | Self::Length)
+        matches!(
+            self,
+            Self::Gender | Self::Term | Self::Length | Self::LeftoverEnglish
+        )
     }
 }
 

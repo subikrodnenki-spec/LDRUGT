@@ -195,6 +195,8 @@ export interface GameUpdate {
   updated: boolean;
   /** Почему новую версию переводить нельзя. */
   blocked: string | null;
+  /** Чего больше нет в папке: всей игры или только перевода. */
+  lost: "game" | "translation" | null;
 }
 
 export interface Restored {

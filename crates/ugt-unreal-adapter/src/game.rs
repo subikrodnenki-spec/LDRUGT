@@ -19,6 +19,7 @@ use crate::locres::{self, Locres};
 use crate::loose::{self, Loose, is_service};
 use crate::pak::{Pak, PakError};
 use crate::properties::{Kind, visit};
+use crate::talk;
 
 /// Архив с переводом. Движок загружает его сам, а номер ставит его выше
 /// остальных дополнений игры.
@@ -59,6 +60,9 @@ fn priority(path: &str) -> u32 {
     let number = name.rsplit_once('_').and_then(|(_, n)| n.parse().ok());
     number.unwrap_or(0_u32).saturating_add(1)
 }
+
+/// Принимает файл, номер строки, текст и того, кто его говорит.
+type AddLine<'a> = dyn FnMut(&str, &str, &str, Option<String>) + 'a;
 
 /// Архивы игры от главного к дополнениям. Перевод UGT сюда не входит.
 pub fn sort_paks(mut paths: Vec<String>) -> Vec<String> {
@@ -173,7 +177,7 @@ impl<'a> Game<'a> {
             .unwrap_or_default();
         let mut strings = Vec::new();
         let mut scripts = ScriptCounter::default();
-        let mut add = |file: &str, key: &str, text: &str| {
+        let mut add = |file: &str, key: &str, text: &str, speaker: Option<String>| {
             scripts.add(text);
             if Script::of(text) != Some(Script::Latin) {
                 return;
@@ -184,7 +188,7 @@ impl<'a> Game<'a> {
                     key: format!("{file}:{key}"),
                 },
                 text: text.to_owned(),
-                context: None,
+                context: speaker,
             });
         };
         // Тексты ресурсов, которые движок всё равно возьмёт из `.locres`.
@@ -196,12 +200,19 @@ impl<'a> Game<'a> {
             let bytes = self.read(name)?;
             let file = Locres::parse(&bytes)
                 .ok_or_else(|| Problem::Reason(format!("файл {name} записан незнакомо")))?;
-            for line in file.lines {
-                if !is_service(&line.text) {
-                    add(name, &format!("{}/{}", line.section, line.key), &line.text);
+            for section in file.lines.chunk_by(|a, b| a.section == b.section) {
+                let keys: Vec<_> = section.iter().map(|line| line.key.as_str()).collect();
+                let order = talk::arrange(&keys)
+                    .unwrap_or_else(|| (0..keys.len()).map(|index| (index, None)).collect());
+                for (index, speaker) in order {
+                    let line = &section[index];
+                    if !is_service(&line.text) {
+                        let key = format!("{}/{}", line.section, line.key);
+                        add(name, &key, &line.text, speaker);
+                    }
                 }
-                covered.insert((line.section, line.key));
             }
+            covered.extend(file.lines.into_iter().map(|line| (line.section, line.key)));
         }
         let is_enough = covered.len() >= FEW_LINES;
         let mut loose = Vec::new();
@@ -214,7 +225,7 @@ impl<'a> Game<'a> {
         if !is_enough {
             for line in self.loose(&loose)? {
                 if covered.insert((line.section.clone(), line.key.clone())) {
-                    add(&line.asset, &line.id(), &line.text);
+                    add(&line.asset, &line.id(), &line.text, None);
                 }
             }
         }
@@ -306,7 +317,7 @@ impl<'a> Game<'a> {
         &self,
         name: &str,
         covered: &HashSet<(String, String)>,
-        add: &mut dyn FnMut(&str, &str, &str),
+        add: &mut AddLine<'_>,
     ) -> Result<bool, Problem> {
         let header = self.read(name)?;
         if is_unreadable(&header) {
@@ -357,6 +368,7 @@ impl<'a> Game<'a> {
                         name,
                         &format!("{index}/{key}"),
                         &without_breaks(&text, width),
+                        None,
                     );
                 }
             }

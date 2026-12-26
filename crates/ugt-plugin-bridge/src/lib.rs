@@ -21,7 +21,7 @@ use thiserror::Error;
 pub use live::{LiveError, LiveTranslator, LoadProvider};
 pub use packages::{OfficialReleases, Package, PackageSource, required};
 pub use ready::ready_file;
-pub use server::{Answer, Server, port};
+pub use server::{Answer, Server, port, show_running};
 pub use workspace::{Cleaned, TextAddon, Workspace, assemble, clean_up};
 
 #[derive(Debug, Error)]

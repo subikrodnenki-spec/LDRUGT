@@ -60,15 +60,19 @@ pub fn find<'a>(places: &'a [Place], steam_id: Option<u32>, title: &str) -> Opti
     })
 }
 
-/// Папки игры больше нет, хотя сам диск на месте. Отключённый диск может
-/// вернуться, поэтому про него этого сказать нельзя.
-pub fn is_gone(game: &Game) -> bool {
+/// Игры больше нет, хотя сам диск на месте. Отключённый диск может вернуться,
+/// поэтому про него этого сказать нельзя.
+pub fn is_gone(database: &Database, game: &Game) -> bool {
     let has_disk = game
         .install_path
         .ancestors()
         .last()
         .is_some_and(Path::is_dir);
-    has_disk && !game.exe_path.is_file()
+    has_disk
+        && (!game.exe_path.is_file()
+            || database
+                .game_report(game.id)
+                .is_ok_and(|report| ugt_game_scanner::only_leftovers(&report)))
 }
 
 /// Игры, которые есть на компьютере. Удалённые в список не попадают, но в базе
@@ -78,10 +82,10 @@ pub fn present(
     places: impl FnOnce() -> Vec<Place>,
 ) -> Result<Vec<Game>, StorageError> {
     let mut games = database.list_games()?;
-    if games.iter().any(is_gone) {
+    if games.iter().any(|game| is_gone(database, game)) {
         follow_moved(database, &places())?;
         games = database.list_games()?;
-        games.retain(|game| !is_gone(game));
+        games.retain(|game| !is_gone(database, game));
     }
     Ok(games)
 }
@@ -89,7 +93,8 @@ pub fn present(
 /// Находит игры, которые переехали на другой диск или в другую библиотеку, и
 /// запоминает их новое место.
 pub fn follow_moved(database: &Database, places: &[Place]) -> Result<(), StorageError> {
-    for game in database.list_games()?.iter().filter(|game| is_gone(game)) {
+    let games = database.list_games()?;
+    for game in games.iter().filter(|game| is_gone(database, game)) {
         let Some((root, exe)) = places.iter().find_map(|place| moved_to(game, &place.path)) else {
             continue;
         };
@@ -121,7 +126,7 @@ fn moved_to(game: &Game, place: &Path) -> Option<(PathBuf, PathBuf)> {
 pub fn before_move(games: &[Game], database: &Database, report: &ScanReport) -> Option<Game> {
     games
         .iter()
-        .filter(|game| game.engine == report.engine && is_gone(game))
+        .filter(|game| game.engine == report.engine && is_gone(database, game))
         .find(|game| {
             same_title(&game.title, &report.title)
                 || database
@@ -297,6 +302,10 @@ mod tests {
 
         fs::write(root.join("Quest.exe"), "MZ").expect("файл записан");
         assert_eq!(titles(), [game.id]);
+
+        // Иногда остаётся и сам exe, но играть уже не во что.
+        fs::remove_dir_all(root.join("data")).expect("папка удалена");
+        assert_eq!(titles(), []);
     }
 
     #[test]

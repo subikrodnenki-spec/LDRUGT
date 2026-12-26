@@ -5,12 +5,23 @@ use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 use ugt_core::{
-    Backup, Game, GameId, Installation, ReviewStatus, ScanReport, SourceString, StringId, Support,
-    VersionId,
+    Backup, Engine, Game, GameId, Installation, ReviewStatus, ScanReport, SourceString, StringId,
+    Support, VersionId,
 };
+use ugt_game_scanner::only_leftovers;
 
 use crate::changes::{Changes, compare};
 use crate::{BuildError, Localizer, plugin};
+
+/// Чего больше нет в папке переведённой игры.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lost {
+    /// Игру удалили. От неё могли остаться сохранения, моды и сам exe.
+    Game,
+    /// Удалили перевод, или Steam вернул оригинальные файлы.
+    Translation,
+}
 
 /// Обновилась ли переведённая игра.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -19,6 +30,17 @@ pub struct GameUpdate {
     pub updated: bool,
     /// Почему новую версию переводить нельзя, например в ней появился античит.
     pub blocked: Option<String>,
+    /// Тогда игра не обновилась, хотя её файлы уже не те.
+    pub lost: Option<Lost>,
+}
+
+impl From<Lost> for GameUpdate {
+    fn from(lost: Lost) -> Self {
+        Self {
+            lost: Some(lost),
+            ..Self::default()
+        }
+    }
 }
 
 /// Чем новая сборка отличается от той, на которую перевод уже ставили.
@@ -58,16 +80,26 @@ impl Localizer<'_> {
         installed: &Installation,
     ) -> Result<GameUpdate, BuildError> {
         let before = self.store.version_report(&installed.version)?;
+        if !game.exe_path.is_file() || only_leftovers(&before) {
+            return Ok(Lost::Game.into());
+        }
         let now = self.scanner.scan(&game.exe_path)?;
+        if now.engine == Engine::Unknown && before.engine != Engine::Unknown {
+            return Ok(Lost::Game.into());
+        }
         let backup = &installed.backup;
         let replaced = replaces_files(backup);
-        let updated = if replaced {
-            // Свои файлы сверяются с установленными, остальные с прежней сборкой.
-            !ugt_backup::is_intact(&game.install_path, backup)?
-                || other_files(&before, backup) != other_files(&now, backup)
+        let is_same_build = if replaced {
+            // Файлы с переводом сверяются отдельно, остальные с прежней сборкой.
+            other_files(&before, backup) == other_files(&now, backup)
         } else {
-            before.fingerprint != now.fingerprint
+            before.fingerprint == now.fingerprint
         };
+        if is_same_build && ugt_backup::is_undone(&game.install_path, backup)? {
+            return Ok(Lost::Translation.into());
+        }
+        let updated =
+            !is_same_build || (replaced && !ugt_backup::is_intact(&game.install_path, backup)?);
         let blocked = match now.support {
             // Русский текст на месте английского сам меняет вывод проверки, а
             // античит от перевода не появляется.
@@ -76,7 +108,11 @@ impl Localizer<'_> {
             }
             _ => None,
         };
-        Ok(GameUpdate { updated, blocked })
+        Ok(GameUpdate {
+            updated,
+            blocked,
+            lost: None,
+        })
     }
 
     /// Сравнивает строки со сборкой, на которую перевод ставили последний раз.

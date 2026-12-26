@@ -5,6 +5,7 @@ mod exe;
 mod fingerprint;
 mod guess;
 mod known;
+mod leftovers;
 mod place;
 mod protection;
 mod signs;
@@ -12,6 +13,7 @@ mod signs;
 use std::path::{Path, PathBuf};
 
 pub use known::KnownEngines;
+pub use leftovers::only_leftovers;
 use thiserror::Error;
 use ugt_core::{Engine, EngineAdapter, EngineFindings, InspectError, ScanReport, Support};
 
@@ -44,7 +46,7 @@ impl Scanner {
 
     /// `path`: папка игры или сам файл игры, если пользователь выбрал его вручную.
     pub fn scan(&self, path: &Path) -> Result<ScanReport, ScanError> {
-        let (root, findings, chosen_exe) = if path.is_dir() {
+        let (mut root, mut findings, chosen_exe) = if path.is_dir() {
             let (root, findings) = self.find_in_folder(path)?;
             (root, findings, None)
         } else if path.is_file() {
@@ -56,12 +58,20 @@ impl Scanner {
         } else {
             return Err(ScanError::NotFound(path.to_path_buf()));
         };
-        let root = root.as_path();
-
         let mut exe_path = chosen_exe;
         if exe_path.is_none() {
-            exe_path = exe::find(root, findings.exe_name.as_deref())?;
+            exe_path = exe::find(&root, findings.exe_name.as_deref())?;
         }
+        // Снаружи бывает только запускатель на том же движке, а игра глубже.
+        if exe_path.as_deref().is_some_and(exe::is_launcher)
+            && let Inside {
+                known: Some(found), ..
+            } = self.find_inside(&root)?
+        {
+            (root, findings) = found;
+            exe_path = exe::find(&root, findings.exe_name.as_deref())?;
+        }
+        let root = root.as_path();
         // Незнакомую игру всё равно не перевести, но сказать, что игры нет, когда
         // она есть, было бы неправдой.
         if exe_path.is_none() && matches!(findings.engine, Engine::Unknown | Engine::Other) {
@@ -107,8 +117,18 @@ impl Scanner {
         if here.engine != Engine::Unknown {
             return Ok((chosen.to_path_buf(), here));
         }
-        // Внутри может лежать и сама игра, и её запускатель на другом движке.
-        // Поэтому незнакомый движок уступает приметам всей выбранной папки.
+        let inside = self.find_inside(chosen)?;
+        if let Some(found) = inside.known {
+            return Ok(found);
+        }
+        if let Some(findings) = guess::inspect(chosen)? {
+            return Ok((chosen.to_path_buf(), findings));
+        }
+        Ok(inside.other.unwrap_or_else(|| (chosen.to_path_buf(), here)))
+    }
+
+    /// Игры во вложенных папках.
+    fn find_inside(&self, chosen: &Path) -> Result<Inside, InspectError> {
         let mut other = None;
         let mut level = vec![chosen.to_path_buf()];
         for _ in 0..NESTING {
@@ -127,16 +147,16 @@ impl Scanner {
                 }
                 let found = (folder.clone(), findings);
                 if !is_other {
-                    return Ok(found);
+                    return Ok(Inside {
+                        known: Some(found),
+                        other,
+                    });
                 }
                 other = Some(found);
             }
             level = next;
         }
-        if let Some(findings) = guess::inspect(chosen)? {
-            return Ok((chosen.to_path_buf(), findings));
-        }
-        Ok(other.unwrap_or_else(|| (chosen.to_path_buf(), here)))
+        Ok(Inside { known: None, other })
     }
 
     /// Игра, которой принадлежит exe. Он часто лежит глубоко в её папке:
@@ -174,6 +194,14 @@ impl Scanner {
 
 /// Папка игры и что о ней узнали.
 type Found = (PathBuf, EngineFindings);
+
+/// Что нашлось глубже выбранной папки. Там может лежать и сама игра, и её
+/// запускатель на другом движке, поэтому незнакомый движок уступает приметам
+/// всей выбранной папки.
+struct Inside {
+    known: Option<Found>,
+    other: Option<Found>,
+}
 
 /// На сколько папок вглубь искать игру и сколько папок смотреть на уровне:
 /// по ошибке могут выбрать и целый диск.

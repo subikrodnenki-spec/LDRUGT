@@ -1,6 +1,6 @@
 //! Извлечение текста Unity-игры и сборка файлов JSON, XML и CSV с переводом.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ugt_asset_extractor::loose::{self, Format};
 use ugt_asset_extractor::{FormatError, has_english_words, unity};
@@ -9,9 +9,16 @@ use ugt_core::{
     TextResource, Translations,
 };
 
-use crate::UnityAdapter;
+use crate::{UnityAdapter, ahead};
 
 impl TextAdapter for UnityAdapter {
+    fn hidden(&self, root: &Path) -> Result<Vec<SourceString>, LocalizeError> {
+        Ok(match crate::data_folder(root)? {
+            Some((_, data)) => ahead::strings(root, &data)?,
+            None => Vec::new(),
+        })
+    }
+
     fn extract(
         &self,
         files: &dyn GameFiles,

@@ -31,6 +31,7 @@ use phrase::Part;
 pub use polish::common as button_word;
 pub use rules::{Checker, has_term};
 use shout::Names;
+pub use shout::loud;
 use whole::Work;
 pub use world::find_terms;
 
@@ -234,6 +235,9 @@ impl<'a> Translator<'a> {
             self.names = Names::find(lines, &self.cast);
         }
         let (mut wanted, repeats) = whole::distinct(lines);
+        let keys: Vec<_> = wanted
+            .extract_if(.., |index| lines::is_key(lines[*index].text))
+            .collect();
         let mut ready = |mut batch: Vec<(usize, Translated)>| {
             let copies: Vec<_> = batch
                 .iter()
@@ -243,6 +247,16 @@ impl<'a> Translator<'a> {
             batch.extend(copies);
             ready(batch)
         };
+        if !keys.is_empty() {
+            let same = |index: usize| Translated {
+                text: lines[index].text.to_owned(),
+                issue: None,
+            };
+            let batch = keys.into_iter().map(|index| (index, same(index))).collect();
+            if ready(batch) != Wish::Continue {
+                return Ok(());
+            }
+        }
         if let Some(provider) = self.provider.lines() {
             let mut simple = Vec::new();
             let mut left = Vec::new();

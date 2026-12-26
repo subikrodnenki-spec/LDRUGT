@@ -121,12 +121,13 @@ export function Localization({
   const translated = game.translatedAt !== null && restored === null;
   // Если проверить не вышло, причина уже в журнале, а играть это не мешает.
   const update = translated && check.state === "ready" && check.value?.updated ? check.value : null;
+  const lost = translated && check.state === "ready" ? (check.value?.lost ?? null) : null;
   const canRenew = update !== null && update.blocked === null;
   const waiting =
     shared !== null && (!translated || shared.importedAt > (game.translatedAt ?? ""));
   // Чужой перевод ставится сразу, а чего в нём нет, переводит программа.
   const canFinish =
-    translated && !usesMod && !update && !waiting && shared !== null && untranslated > 0;
+    translated && !usesMod && !update && !lost && !waiting && shared !== null && untranslated > 0;
   const replacesEnglish = report.textResources.some(
     (r) => IN_PLACE_OF_ENGLISH.includes(r.format),
   );
@@ -165,10 +166,20 @@ export function Localization({
                 Перевести новое
               </button>
             )}
+            {lost === "translation" && (
+              <button
+                type="button"
+                className="primary"
+                disabled={pending || (modelError !== null && !withoutModel)}
+                onClick={() => start(true)}
+              >
+                Поставить перевод снова
+              </button>
+            )}
             <button
               type="button"
               className="play"
-              disabled={pending}
+              disabled={pending || lost === "game"}
               onClick={() => run(() => launchGame(game.id))}
             >
               <PlayIcon />
@@ -197,6 +208,11 @@ export function Localization({
       <Outcome job={job} translated={translated} usesMod={usesMod} />
       <Verdict report={report} translated={translated} />
       {update && <Updated blocked={update.blocked} />}
+      {lost && (
+        <p className="notice" role="status">
+          {LOST[lost]}
+        </p>
+      )}
       {waiting && (
         <SharedPlan
           shared={shared}
@@ -243,7 +259,7 @@ export function Localization({
             : "Перевод пойдёт на процессоре: это в несколько раз дольше, чем на видеокарте NVIDIA."}
         </p>
       )}
-      {modelError && !withoutModel && (!translated || canRenew) && (
+      {modelError && !withoutModel && (!translated || canRenew || lost === "translation") && (
         <p className="problem" role="alert">
           {modelError}
         </p>
@@ -261,7 +277,7 @@ export function Localization({
         <ActionRow icon="edit" title="Редактор перевода" onClick={onEdit}>
           Исправить строки, словарь и персонажей
         </ActionRow>
-        {translated && usesMod && !update && (
+        {translated && usesMod && !update && !lost && (
           <ActionRow
             icon="refresh"
             title="Обновить перевод"
@@ -269,8 +285,7 @@ export function Localization({
             onClick={() => run(() => startLocalization(game.id, true))}
           >
             Поставить мод заново после новой версии LDRUGT или смены модели. Старый машинный перевод
-            будет заменён
-            {report.textLines !== null && ", а непереведённые строки переведутся"}
+            будет заменён, а непереведённые строки переведутся
           </ActionRow>
         )}
         {children}
@@ -283,6 +298,12 @@ export function Localization({
     </section>
   );
 }
+
+const LOST = {
+  game: "Файлов игры на диске больше нет: похоже, её удалили. Установите игру заново в ту же папку и откройте эту страницу ещё раз. Готовый перевод сохранён, переводить всё с начала не придётся.",
+  translation:
+    "В папке игры стоят её обычные файлы, без перевода: возможно, игру переустановили. Нажмите «Поставить перевод снова»: готовые строки и ваши правки сохранены.",
+};
 
 /** Игра обновилась после установки перевода. */
 function Updated({ blocked }: { blocked: string | null }) {

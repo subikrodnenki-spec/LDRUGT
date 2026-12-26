@@ -9,7 +9,7 @@ mod json;
 pub mod language;
 mod xml;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use crate::{FormatError, has_english_words};
@@ -52,6 +52,8 @@ struct Candidate {
     language: Option<Language>,
     /// Похоже на текст, а не на имя картинки или номер.
     is_text: bool,
+    /// Поле, общее для всех записей списка: `notes.[].font`.
+    column: Option<String>,
 }
 
 const BOM: &str = "\u{feff}";
@@ -91,8 +93,10 @@ fn choose(file: Option<Language>, candidates: Vec<Candidate>) -> Vec<Entry> {
     if !has_english && (marked || file.is_some_and(|language| language != Language::English)) {
         return Vec::new();
     }
+    let choices = choices(&candidates);
     let chosen: Vec<_> = candidates
         .into_iter()
+        .filter(|c| c.column.as_ref().is_none_or(|name| !choices.contains(name)))
         .filter(|c| !has_english || c.language == Some(Language::English))
         .filter(|c| c.is_text && has_english_words(&c.entry.text))
         .map(|c| c.entry)
@@ -102,6 +106,33 @@ fn choose(file: Option<Language>, candidates: Vec<Candidate>) -> Vec<Entry> {
         return Vec::new();
     }
     chosen
+}
+
+/// Поля, где выбирается одно из нескольких слов: `"style": "bold"` у каждой
+/// записки. Игра сравнивает такие слова со своими, и перевод её сломал бы.
+fn choices(candidates: &[Candidate]) -> HashSet<String> {
+    /// По нескольким записям не понять, повторяются ли слова случайно.
+    const ENOUGH: usize = 8;
+    let mut columns: HashMap<&String, Vec<&str>> = HashMap::new();
+    for candidate in candidates {
+        if let Some(column) = &candidate.column
+            && !candidate.entry.text.is_empty()
+        {
+            let words = columns.entry(column).or_default();
+            words.push(&candidate.entry.text);
+        }
+    }
+    let is_choice = |words: &[&str]| {
+        let different: HashSet<_> = words.iter().collect();
+        words.len() >= ENOUGH
+            && different.len() * 4 <= words.len()
+            && (words.iter()).all(|word| word.bytes().all(|b| b.is_ascii_lowercase()))
+    };
+    columns
+        .into_iter()
+        .filter(|(_, words)| is_choice(words))
+        .map(|(column, _)| column.clone())
+        .collect()
 }
 
 /// Собирает файл с переводом. `translate` возвращает `None`, если строка

@@ -50,6 +50,7 @@ pub fn read(body: &str) -> Result<Vec<Candidate>, FormatError> {
             found.push(Candidate {
                 language: *language,
                 is_text: !is_identifier(&cell.text),
+                column: None,
                 entry: Entry {
                     key: format!("{key}{suffix}"),
                     text: cell.text.clone(),

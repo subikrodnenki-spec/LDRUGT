@@ -177,6 +177,16 @@ impl LocalizationStore for Database {
                 first_with_text.entry(&string.text).or_insert(id);
             }
         }
+        // До 0.1.6 модель переводила и буквы кнопок: «X» как «И».
+        transaction
+            .execute(
+                "DELETE FROM translations WHERE origin = 'model' AND status = 'draft'
+                     AND string_id IN (SELECT strings.id FROM strings
+                         JOIN assets ON assets.id = strings.asset_id
+                         WHERE assets.game_version_id = ?1 AND source_text GLOB '[A-Za-z]')",
+                [&version.0],
+            )
+            .map_err(backend)?;
         transaction.commit().map_err(backend)
     }
 
@@ -187,6 +197,8 @@ impl LocalizationStore for Database {
         best: Option<&str>,
     ) -> Result<Vec<Option<Recalled>>, StorageError> {
         let connection = self.connection();
+        // Черновик, сделанный, когда говорящий был неизвестен, переводится
+        // заново: в нём мог быть перепутан род.
         let mut same_string = connection
             .prepare(
                 "SELECT translated_text, origin, status FROM translation_memory
@@ -194,7 +206,8 @@ impl LocalizationStore for Database {
                      AND source_text = ?4 AND game_id = ?5 AND string_key = ?6
                      AND status <> 'rejected'
                      AND NOT (origin = 'model' AND status = 'draft'
-                         AND ?7 IS NOT NULL AND model_version IS NOT ?7)
+                         AND (?7 IS NOT NULL AND model_version IS NOT ?7
+                             OR ?8 IS NOT NULL AND context IS NOT ?8))
                  ORDER BY origin <> 'model' DESC, status = 'reviewed' DESC, updated_at DESC
                  LIMIT 1",
             )
@@ -223,7 +236,8 @@ impl LocalizationStore for Database {
                             string.text,
                             game,
                             memory_key(&string.id),
-                            best
+                            best,
+                            string.context
                         ],
                         read_recalled,
                     )
@@ -357,6 +371,7 @@ impl LocalizationStore for Database {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'model', 'draft')
                      ON CONFLICT DO UPDATE SET
                          model_version = excluded.model_version,
+                         context = excluded.context,
                          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                      WHERE origin = 'model' AND status = 'draft'",
                 )
@@ -444,13 +459,14 @@ impl LocalizationStore for Database {
         versions::strings(&self.connection(), version, true)
     }
 
-    fn save_live_translation(
+    fn save_live_strings(
         &self,
-        game: GameId,
         version: &VersionId,
-        string: &SourceString,
-        translation: StoredTranslation,
+        strings: &[SourceString],
     ) -> Result<(), StorageError> {
+        if strings.is_empty() {
+            return Ok(());
+        }
         self.connection()
             .execute(
                 "INSERT INTO assets (id, game_version_id, relative_path, format, sha256, size_bytes)
@@ -459,12 +475,22 @@ impl LocalizationStore for Database {
                 params![
                     Uuid::new_v4().to_string(),
                     version.0,
-                    string.id.resource,
+                    ugt_core::LIVE_RESOURCE,
                     format!("{:x}", Sha256::digest(""))
                 ],
             )
             .map_err(backend)?;
-        self.save_strings(version, std::slice::from_ref(string))?;
+        self.save_strings(version, strings)
+    }
+
+    fn save_live_translation(
+        &self,
+        game: GameId,
+        version: &VersionId,
+        string: &SourceString,
+        translation: StoredTranslation,
+    ) -> Result<(), StorageError> {
+        self.save_live_strings(version, std::slice::from_ref(string))?;
         self.save_translations(game, version, &[(string, translation)])
     }
 

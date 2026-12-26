@@ -2,7 +2,9 @@
 
 mod bundle;
 mod reader;
+pub mod scripts;
 mod serialized;
+mod source;
 
 #[cfg(feature = "samples")]
 pub mod samples;

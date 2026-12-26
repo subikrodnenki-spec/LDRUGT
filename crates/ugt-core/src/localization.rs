@@ -176,6 +176,12 @@ pub trait TextAdapter: Send + Sync {
         string.context.as_deref().unwrap_or(&string.id.resource)
     }
 
+    /// Текст, который виден в файлах игры, но записать перевод обратно нельзя.
+    /// Его показывает мод, поэтому номера у строк те же, что во время игры.
+    fn hidden(&self, _root: &Path) -> Result<Vec<SourceString>, LocalizeError> {
+        Ok(Vec::new())
+    }
+
     fn extract(
         &self,
         files: &dyn GameFiles,

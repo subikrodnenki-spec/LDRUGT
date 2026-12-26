@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
-use ugt_backup::{BackupError, create, install, is_intact, restore};
+use ugt_backup::{BackupError, create, ensure_writable, install, is_intact, restore};
 use ugt_core::{Backup, BuiltFile};
 
 fn hash(text: &str) -> String {
@@ -174,4 +174,36 @@ fn settings_of_the_game_keep_their_time() {
     assert_eq!((read(&root, "data/a.ini").as_str(), time()), ("А", old));
     restore(&root, &backup).expect("оригинал возвращается");
     assert_eq!((read(&root, "data/a.ini").as_str(), time()), ("a", old));
+}
+
+#[test]
+fn read_only_files_are_translated_and_stay_read_only() {
+    let (_dir, root, copies) = game();
+    let path = root.join("data/a.json");
+    let mark = |read_only| {
+        let mut permissions = fs::metadata(&path).expect("файл есть").permissions();
+        permissions.set_readonly(read_only);
+        fs::set_permissions(&path, permissions).expect("отметка ставится");
+    };
+    let is_marked = || {
+        let metadata = fs::metadata(&path).expect("файл есть");
+        metadata.permissions().readonly()
+    };
+    mark(true);
+    let backup = installed(&root, &copies);
+    assert_eq!(read(&root, "data/a.json"), "А");
+    assert!(is_marked());
+    restore(&root, &backup).expect("оригинал возвращается");
+    assert_eq!(read(&root, "data/a.json"), "a");
+    assert!(is_marked());
+    mark(false);
+}
+
+#[test]
+fn folder_is_checked_before_the_work() {
+    let (_dir, root, _) = game();
+    ensure_writable(&root).expect("писать можно");
+    assert_eq!(fs::read_dir(&root).expect("папка читается").count(), 1);
+    let error = ensure_writable(&root.join("нет такой")).expect_err("писать некуда");
+    assert!(matches!(error, BackupError::ReadOnly { .. }), "{error}");
 }

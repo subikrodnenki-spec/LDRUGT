@@ -78,6 +78,10 @@ impl<'a> Reader<'a> {
         self.take(gap).map(|_| ())
     }
 
+    pub const fn position(&self) -> usize {
+        self.position
+    }
+
     pub fn left(&self) -> usize {
         self.bytes.len() - self.position
     }

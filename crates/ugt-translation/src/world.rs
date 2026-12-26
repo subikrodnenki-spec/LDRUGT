@@ -76,7 +76,7 @@ pub fn find_terms(
         }
         ready
     };
-    thread::scope(|scope| {
+    let mut terms: Vec<Term> = thread::scope(|scope| {
         let parts: Vec<_> = candidates
             .chunks(TERMS_IN_QUESTION)
             .map(|part| scope.spawn(move || ask(part)))
@@ -88,7 +88,37 @@ pub fn find_terms(
                     .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
             })
             .collect()
-    })
+    });
+    remove_extra_words(&mut terms);
+    terms
+}
+
+/// «Gwendolyn» модель может перевести как «Кабинет Гвендолин», если в примере
+/// речь о кабинете. Рядом есть «Gwendolyn Birch», «Гвендолин Бирч»: слов там
+/// поровну, поэтому видно, какое из них имя.
+fn remove_extra_words(terms: &mut [Term]) {
+    let words = |text: &str| text.split(' ').map(str::to_owned).collect::<Vec<_>>();
+    let mut clean = HashMap::new();
+    for term in terms.iter() {
+        let (source, translation) = (
+            words(&term.source),
+            words(term.translation.as_deref().unwrap_or_default()),
+        );
+        if source.len() > 1 && source.len() == translation.len() {
+            clean.extend(source.into_iter().zip(translation));
+        }
+    }
+    for term in terms {
+        let Some(name) = clean.get(&term.source) else {
+            continue;
+        };
+        if let Some(translation) = &mut term.translation
+            && translation.contains(' ')
+            && translation.split(' ').any(|word| word == name)
+        {
+            translation.clone_from(name);
+        }
+    }
 }
 
 fn candidates(lines: &[Line<'_>], characters: &[Character]) -> Vec<Candidate> {
@@ -340,6 +370,19 @@ mod tests {
             "Искатель Хранилища",
             "Vault Hunter"
         ));
+    }
+
+    #[test]
+    fn extra_word_is_removed_when_the_full_name_shows_it() {
+        let mut terms = [
+            term("Gwendolyn", "Кабинет Гвендолин"),
+            term("Gwendolyn Birch", "Гвендолин Бирч"),
+            term("Moonstone", "Лунный камень"),
+            term("Moonstone Cave", "Пещера Самоцветов"),
+        ];
+        remove_extra_words(&mut terms);
+        assert_eq!(terms[0], term("Gwendolyn", "Гвендолин"));
+        assert_eq!(terms[2], term("Moonstone", "Лунный камень"));
     }
 
     struct Stubborn(std::sync::Mutex<Vec<String>>);

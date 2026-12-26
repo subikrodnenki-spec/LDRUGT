@@ -2,14 +2,15 @@
 //! открывает без окна и закрывает вместе с собой. Она слушает только этот
 //! компьютер и отвечает только тому, кто знает случайный ключ.
 
-use std::io::{BufRead, BufReader};
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read};
 use std::net::{Ipv4Addr, TcpListener};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -27,14 +28,21 @@ pub const SERVER: &str = "llama-server.exe";
 
 /// Память на одну просьбу: указания, подсказки, до 1200 букв и перевод.
 const CONTEXT: usize = 3072;
-/// Просьб сразу, пока идёт игра: память видеокарты нужна ей самой.
+/// Просьб сразу, пока идёт игра, если памяти видеокарты мало: она нужна и ей.
 const LIVE_SLOTS: usize = 2;
+/// Просьб сразу, пока идёт игра: столько же вопросов одновременно задаёт мод.
+const FREE_LIVE_SLOTS: usize = 4;
 /// Просьб сразу, если неизвестно, сколько памяти у видеокарты, или её мало.
 const MODEST_SLOTS: usize = 4;
 /// Чтение нескольких гигабайтов с медленного диска занимает минуты.
 const START_LIMIT: Duration = Duration::from_secs(240);
 /// На медленном процессоре одна длинная просьба занимает несколько минут.
 const ANSWER_LIMIT: Duration = Duration::from_secs(600);
+/// Связь с упавшей программой пропадает раньше, чем Windows её закроет: сначала
+/// записывается снимок её памяти.
+const CLOSING_LIMIT: Duration = Duration::from_secs(5);
+/// Столько последних сообщений программы попадает в журнал, если она упала.
+const LAST_WORDS: usize = 12;
 pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const INSTRUCTIONS: &str = include_str!("instructions.txt");
@@ -57,6 +65,20 @@ pub struct LlamaModel {
     key: String,
     version: String,
     slots: usize,
+    /// Связь с программой пропала: эта модель больше не ответит.
+    is_lost: AtomicBool,
+    last_words: LastWords,
+}
+
+/// Последние сообщения программы модели.
+type LastWords = Arc<Mutex<VecDeque<String>>>;
+
+/// Почему нет ответа.
+enum Failure {
+    /// Не подошла одна просьба, другие можно задавать.
+    Refused(String),
+    /// Программа упала или закрылась.
+    Lost(String),
 }
 
 /// Как запустить программу модели.
@@ -106,25 +128,38 @@ impl LlamaModel {
     }
 
     fn launch(package: &ModelPackage, launch: &Launch) -> Result<Self, ModelError> {
-        Self::try_launch(package, launch).or_else(|error| {
+        Self::try_launch(package, launch, launch.slots).or_else(|error| {
             // Библиотеки в Windows бывают старше, чем нужно программе модели.
-            if !launch.add_libraries() {
+            let has_new_libraries = launch.add_libraries();
+            // А свободную память могла только что занять другая программа.
+            if !has_new_libraries && launch.slots <= LIVE_SLOTS {
                 return Err(error);
             }
-            tracing::warn!(%error, "вторая попытка, со своими библиотеками");
-            Self::try_launch(package, launch)
+            let slots = if has_new_libraries {
+                launch.slots
+            } else {
+                LIVE_SLOTS
+            };
+            tracing::warn!(%error, slots, "модель запускается ещё раз");
+            Self::try_launch(package, launch, slots)
         })
     }
 
-    fn try_launch(package: &ModelPackage, launch: &Launch) -> Result<Self, ModelError> {
+    fn try_launch(
+        package: &ModelPackage,
+        launch: &Launch,
+        slots: usize,
+    ) -> Result<Self, ModelError> {
         let started = Instant::now();
         let port = free_port().map_err(|error| ModelError::Load(error.to_string()))?;
         let key = Uuid::new_v4().to_string();
-        let (server, job) = start(package, launch, port, &key).map_err(ModelError::Load)?;
+        let (mut server, job) =
+            start(package, launch, slots, port, &key).map_err(ModelError::Load)?;
+        let last_words = listen(&mut server);
         let client = Client::builder()
             .no_proxy()
             .timeout(ANSWER_LIMIT)
-            .pool_max_idle_per_host(launch.slots)
+            .pool_max_idle_per_host(slots)
             .build()
             .map_err(|error| ModelError::Load(error.to_string()))?;
         let mut model = Self {
@@ -134,7 +169,9 @@ impl LlamaModel {
             address: format!("http://{}:{port}", Ipv4Addr::LOCALHOST),
             key,
             version: package.version(),
-            slots: launch.slots,
+            slots,
+            is_lost: AtomicBool::new(false),
+            last_words,
         };
         model.wait_until_ready(started)?;
         // Первый ответ заодно запоминает указания, дальше они ничего не стоят.
@@ -149,7 +186,7 @@ impl LlamaModel {
             .map_err(ModelError::Load)?;
         tracing::info!(
             model = model.version,
-            slots = launch.slots,
+            slots,
             nvidia = launch.for_nvidia,
             time = ?started.elapsed(),
             "модель загружена"
@@ -199,8 +236,6 @@ impl LlamaModel {
         Ok(read_answer(&answer, request.lines.len()))
     }
 
-    /// Читает ответ по мере того, как модель его пишет: так видно, что она
-    /// зациклилась, и не нужно ждать, пока закончится место.
     fn chat(
         &self,
         instructions: &str,
@@ -209,6 +244,51 @@ impl LlamaModel {
         careful: bool,
         stop: &AtomicBool,
     ) -> Result<Answer, String> {
+        self.read_chat(instructions, question, length, careful, stop)
+            .map_err(|failure| match failure {
+                Failure::Refused(error) => error,
+                Failure::Lost(error) => {
+                    self.report_loss(&error);
+                    "программа модели закрылась, скорее всего ей не хватило памяти. Закройте \
+                     другие игры и большие программы и начните ещё раз: готовые строки сохранены"
+                        .to_owned()
+                }
+            })
+    }
+
+    /// Запоминает, что модель больше не ответит, и пишет в журнал, почему.
+    fn report_loss(&self, error: &str) {
+        if self.is_lost.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let started = Instant::now();
+        let mut server = self.server.lock().unwrap_or_else(PoisonError::into_inner);
+        let status = loop {
+            match server.try_wait() {
+                Ok(None) if started.elapsed() < CLOSING_LIMIT => {
+                    thread::sleep(Duration::from_millis(50));
+                }
+                status => break status,
+            }
+        };
+        let words = self
+            .last_words
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        tracing::warn!(error, ?status, words = words.join(" / "), "модель упала");
+    }
+
+    /// Читает ответ по мере того, как модель его пишет: так видно, что она
+    /// зациклилась, и не нужно ждать, пока закончится место.
+    fn read_chat(
+        &self,
+        instructions: &str,
+        question: &str,
+        length: usize,
+        careful: bool,
+        stop: &AtomicBool,
+    ) -> Result<Answer, Failure> {
         let mut body = json!({
             "messages": [
                 {"role": "system", "content": instructions},
@@ -234,11 +314,16 @@ impl LlamaModel {
             .json(&body)
             .send()
             .and_then(reqwest::blocking::Response::error_for_status)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| {
+                let is_refused = error
+                    .status()
+                    .is_some_and(|status| status.is_client_error());
+                Failure::new(is_refused, error.to_string())
+            })?;
         let limit = MAX_REPEATS.max(longest_run(question) + 6);
         let mut answer = Answer::default();
         for line in BufReader::new(response).lines() {
-            let line = line.map_err(|error| error.to_string())?;
+            let line = line.map_err(|error| Failure::Lost(error.to_string()))?;
             if stop.load(Ordering::Relaxed) {
                 return Ok(Answer::default());
             }
@@ -248,9 +333,11 @@ impl LlamaModel {
             if data == "[DONE]" {
                 return Ok(answer);
             }
-            let event: Value = serde_json::from_str(data).map_err(|error| error.to_string())?;
+            let event: Value =
+                serde_json::from_str(data).map_err(|error| Failure::Refused(error.to_string()))?;
             if let Some(error) = event.get("error") {
-                return Err(error.to_string());
+                let is_refused = error["code"].as_u64().is_some_and(|code| code < 500);
+                return Err(Failure::new(is_refused, error.to_string()));
             }
             let choice = &event["choices"][0];
             if let Some(piece) = choice["delta"]["content"].as_str() {
@@ -262,7 +349,7 @@ impl LlamaModel {
                 return Ok(answer);
             }
         }
-        Err("модель прервала ответ".to_owned())
+        Err(Failure::Lost("модель прервала ответ".to_owned()))
     }
 
     fn ask_all(&self, requests: &[LineRequest]) -> Result<Vec<Vec<String>>, TranslationError> {
@@ -296,6 +383,16 @@ impl LlamaModel {
     }
 }
 
+impl Failure {
+    fn new(is_refused: bool, error: String) -> Self {
+        if is_refused {
+            Self::Refused(error)
+        } else {
+            Self::Lost(error)
+        }
+    }
+}
+
 impl Drop for LlamaModel {
     fn drop(&mut self) {
         let server = self
@@ -315,6 +412,9 @@ impl TranslationProvider for LlamaModel {
 
     /// Программу модели мог закрыть драйвер видеокарты, если кончилась память.
     fn is_working(&self) -> bool {
+        if self.is_lost.load(Ordering::Relaxed) {
+            return false;
+        }
         let mut server = self.server.lock().unwrap_or_else(PoisonError::into_inner);
         matches!(server.try_wait(), Ok(None))
     }
@@ -381,9 +481,10 @@ impl Launch {
             launch.add_libraries();
         }
         launch.free_memory = free_memory(&launch.program);
-        if pace == Pace::Bulk {
-            launch.slots = bulk_slots(launch.free_memory, for_nvidia);
-        }
+        launch.slots = match pace {
+            Pace::Bulk => bulk_slots(launch.free_memory, for_nvidia),
+            Pace::Live => live_slots(launch.free_memory),
+        };
         launch
     }
 
@@ -408,6 +509,14 @@ const fn bulk_slots(free_megabytes: Option<u64>, for_nvidia: bool) -> usize {
         Some(5800..) => 16,
         Some(5200..) => 8,
         _ => MODEST_SLOTS,
+    }
+}
+
+/// Каждая просьба занимает около 60 мегабайтов.
+const fn live_slots(free_megabytes: Option<u64>) -> usize {
+    match free_megabytes {
+        Some(5800..) => FREE_LIVE_SLOTS,
+        _ => LIVE_SLOTS,
     }
 }
 
@@ -448,6 +557,7 @@ fn read_free_memory(devices: &str) -> Option<u64> {
 fn start(
     package: &ModelPackage,
     launch: &Launch,
+    slots: usize,
     port: u16,
     key: &str,
 ) -> Result<(Child, Job), String> {
@@ -470,9 +580,11 @@ fn start(
         .arg(&weights)
         .args(["--host", &Ipv4Addr::LOCALHOST.to_string()])
         .args(["--port", &port.to_string()])
-        .args(["--parallel", &launch.slots.to_string()])
-        .args(["--ctx-size", &(launch.slots * CONTEXT).to_string()])
+        .args(["--parallel", &slots.to_string()])
+        .args(["--ctx-size", &(slots * CONTEXT).to_string()])
         .args(["--offline", "--no-ui", "--no-slots", "--reasoning", "off"])
+        // Только предупреждения и ошибки: их видно в журнале, если модель упала.
+        .args(["--log-verbosity", "2", "--log-colors", "off"])
         // Самое вероятное слово выбирает сама видеокарта: процессор за ней не
         // успевает.
         .args(["--backend-sampling", "--samplers", "top_k", "--top-k", "1"])
@@ -481,7 +593,7 @@ fn start(
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     if launch.for_nvidia {
         command.arg("--kv-unified");
     }
@@ -494,6 +606,32 @@ fn start(
         return Err(error.to_string());
     }
     Ok((server, job))
+}
+
+/// Читает сообщения программы, пока она работает: если их не читать, она
+/// остановится.
+fn listen(server: &mut Child) -> LastWords {
+    let last_words = LastWords::default();
+    if let Some(messages) = server.stderr.take() {
+        let last_words = Arc::clone(&last_words);
+        thread::spawn(move || keep_last(messages, &last_words));
+    }
+    last_words
+}
+
+fn keep_last(messages: impl Read, last_words: &Mutex<VecDeque<String>>) {
+    for line in BufReader::new(messages).split(b'\n') {
+        let Ok(line) = line else { return };
+        let line = String::from_utf8_lossy(&line).trim().to_owned();
+        if line.is_empty() {
+            continue;
+        }
+        let mut words = last_words.lock().unwrap_or_else(PoisonError::into_inner);
+        if words.len() == LAST_WORDS {
+            words.pop_front();
+        }
+        words.push_back(line);
+    }
 }
 
 /// Свободный порт выбирает Windows.
@@ -705,6 +843,16 @@ mod tests {
     }
 
     #[test]
+    fn last_messages_of_the_program_are_kept() {
+        let words = Mutex::default();
+        let messages: String = (0..40).map(|number| format!("{number}\r\n\r\n")).collect();
+        keep_last(messages.as_bytes(), &words);
+        let words = words.into_inner().expect("замок цел");
+        assert_eq!(words.len(), LAST_WORDS);
+        assert_eq!(words.back().map(String::as_str), Some("39"));
+    }
+
+    #[test]
     fn number_of_requests_depends_on_free_memory() {
         let devices = "Available devices:\n  CUDA0: NVIDIA GeForce RTX 3060 Ti (8191 MiB, 7140 MiB free)\n  Vulkan1: AMD (512 MiB, 400 MiB free)\n";
         assert_eq!(read_free_memory(devices), Some(7140));
@@ -713,6 +861,9 @@ mod tests {
         assert_eq!(bulk_slots(Some(7140), false), 16);
         assert_eq!(bulk_slots(Some(3000), true), MODEST_SLOTS);
         assert_eq!(bulk_slots(None, false), MODEST_SLOTS);
+        assert_eq!(live_slots(Some(7140)), FREE_LIVE_SLOTS);
+        assert_eq!(live_slots(Some(5300)), LIVE_SLOTS);
+        assert_eq!(live_slots(None), LIVE_SLOTS);
         assert_eq!(few_threads(Some(7140)), Some(2));
         assert_eq!(few_threads(Some(3000)), None);
         assert_eq!(few_threads(None), None);

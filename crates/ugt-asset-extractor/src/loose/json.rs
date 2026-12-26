@@ -51,6 +51,8 @@ fn parse<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, FormatError> {
 #[derive(Clone, Default)]
 struct Place {
     path: String,
+    /// То же место без номеров элементов: у всех элементов списка оно общее.
+    column: String,
     /// Имя ближайшего поля.
     name: String,
     language: Option<Language>,
@@ -59,8 +61,9 @@ struct Place {
 }
 
 impl Place {
-    fn child(&self, part: &str) -> Self {
+    fn child(&self, part: &str, column: &str) -> Self {
         Self {
+            column: format!("{}.{column}", self.column),
             path: if self.path.is_empty() {
                 part.to_owned()
             } else {
@@ -69,6 +72,13 @@ impl Place {
             ..self.clone()
         }
     }
+}
+
+const LIST: &str = "[]";
+
+/// Поле объектов, которые лежат в списке.
+fn is_column(place: &str) -> bool {
+    !place.ends_with(LIST) && place.contains(LIST)
 }
 
 struct Walk<'a> {
@@ -90,7 +100,7 @@ impl Walk<'_> {
                         name: name.clone(),
                         language: of_label(name).or(place.language),
                         has_value,
-                        ..place.child(name)
+                        ..place.child(name, name)
                     };
                     self.visit(value, &next)?;
                 }
@@ -99,7 +109,7 @@ impl Walk<'_> {
                 let items: Vec<&RawValue> = parse(raw)?;
                 for (number, item) in items.into_iter().enumerate() {
                     let part = id(item).unwrap_or_else(|| number.to_string());
-                    self.visit(item, &place.child(&part))?;
+                    self.visit(item, &place.child(&part, LIST))?;
                 }
             }
             Some(b'"') => {
@@ -107,6 +117,7 @@ impl Walk<'_> {
                 let text: String = parse(raw)?;
                 let is_id = is_id_name(&place.name) && place.has_value;
                 self.found.push(Candidate {
+                    column: is_column(&place.column).then(|| place.column.clone()),
                     is_text: !is_id && !is_service_name(&place.name) && !is_identifier(&text),
                     language: place.language,
                     entry: Entry {

@@ -4,7 +4,7 @@
 //! одновременно, и ни один не ждёт остальных.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
@@ -16,15 +16,22 @@ use ugt_core::Term;
 use crate::lines::{self, History, LineRequest, Previous};
 use crate::shout::{self, Names};
 use crate::{
-    Checker, Issue, Line, LineProvider, Translated, TranslationError, Wish, gender, rules, world,
+    Checker, Issue, Line, LineProvider, Translated, TranslationError, Wish, gender, polish, rules,
+    world,
 };
 
 /// Просьб в одном куске. Длинный кусок лучше держит нить разговора, но в конце
 /// перевода остальным придётся дольше его ждать.
 const REQUESTS_IN_LANE: usize = 4;
+/// Куски делятся, только если на каждое место приходится столько просьб. В
+/// начале нового куска модель видит прошлые строки без перевода, и в коротком
+/// тексте таких начал стало бы слишком много.
+const WORTH_SHARING: usize = 4;
 /// Если модель не ответила ни на одну строку, столько строк ещё стоит спросить
 /// двумя половинами, а не по одной.
 const WORTH_SPLITTING: usize = 4;
+/// Столько строк одной просьбы стоит переспросить из-за английского слова.
+const MAX_ENGLISH: usize = 2;
 /// Столько прошлых строк видит модель.
 const BEFORE: usize = 8;
 const BEFORE_CHARS: usize = 900;
@@ -56,8 +63,7 @@ pub struct Work<'a> {
 /// То, что видят все потоки.
 struct Shared<'a> {
     work: &'a Work<'a>,
-    lanes: Vec<Vec<Vec<usize>>>,
-    next: AtomicUsize,
+    lanes: Mutex<Lanes>,
     /// Готовые переводы этого раза: по ним видно начало сцены.
     done: Vec<OnceLock<String>>,
     /// Новых просьб не отправлять.
@@ -96,12 +102,18 @@ impl Work<'_> {
             });
             ready(batch)
         })?;
-        again.extend(&first.failed);
+        // Самая длинная строка и так была одна: ответ на ту же просьбу тот же.
+        let (alone, others): (Vec<_>, Vec<_>) = (first.failed.iter().copied())
+            .partition(|index| lines::is_alone(self.lines[*index].text));
+        again.extend(others);
         if first.wish != Wish::Continue || again.is_empty() {
             return Ok(first);
         }
         again.sort_unstable();
-        self.run(&again, ready)
+        let mut second = self.run(&again, ready)?;
+        second.failed.extend(alone);
+        second.failed.sort_unstable();
+        Ok(second)
     }
 
     /// Переводит строки с номерами `wanted`. `ready` получает переводы по мере
@@ -112,29 +124,26 @@ impl Work<'_> {
         ready: &mut dyn FnMut(Vec<(usize, Translated)>) -> Wish,
     ) -> Result<Outcome, TranslationError> {
         let parallel = self.provider.parallel().max(1);
+        let lanes = Lanes::new(self.lines, wanted, parallel);
+        let places = lanes.taken.len();
         let shared = Shared {
             work: self,
-            lanes: lanes(self.lines, wanted, parallel),
-            next: AtomicUsize::new(0),
+            lanes: Mutex::new(lanes),
             done: self.lines.iter().map(|_| OnceLock::new()).collect(),
             finish: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             failed: Mutex::default(),
             error: Mutex::default(),
-            idle: AtomicUsize::new(0),
+            idle: AtomicUsize::new(parallel - places),
         };
-        shared.idle.store(
-            parallel.saturating_sub(shared.lanes.len()),
-            Ordering::Relaxed,
-        );
         let mut wish = Wish::Continue;
         thread::scope(|scope| {
             let (sender, receiver) = mpsc::channel();
-            for _ in 0..parallel.min(shared.lanes.len()) {
+            for place in 0..places {
                 let sender = sender.clone();
                 let shared = &shared;
                 scope.spawn(move || {
-                    shared.work_on_lanes(&sender);
+                    shared.work_on_lanes(place, &sender);
                     shared.idle.fetch_add(1, Ordering::Relaxed);
                 });
             }
@@ -175,26 +184,24 @@ impl Work<'_> {
 }
 
 impl Shared<'_> {
-    fn work_on_lanes(&self, sender: &Sender<Vec<(usize, Translated)>>) {
-        while let index = self.next.fetch_add(1, Ordering::Relaxed)
-            && let Some(lane) = self.lanes.get(index)
+    fn work_on_lanes(&self, place: usize, sender: &Sender<Vec<(usize, Translated)>>) {
+        let next = || {
+            let mut lanes = self.lanes.lock().unwrap_or_else(PoisonError::into_inner);
+            lanes.next(place)
+        };
+        while !self.finish.load(Ordering::Relaxed)
+            && let Some(group) = next()
         {
-            for group in lane {
-                if self.finish.load(Ordering::Relaxed) {
-                    return;
-                }
-                match self.translate(group) {
-                    // Получатель исчезает, только если задача уже бросила работу.
-                    Ok(ready) => drop(sender.send(ready)),
-                    Err(error) => {
-                        self.finish.store(true, Ordering::Relaxed);
-                        self.stop.store(true, Ordering::Relaxed);
-                        self.error
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .get_or_insert(error);
-                        return;
-                    }
+            match self.translate(&group) {
+                // Получатель исчезает, только если задача уже бросила работу.
+                Ok(ready) => drop(sender.send(ready)),
+                Err(error) => {
+                    self.finish.store(true, Ordering::Relaxed);
+                    self.stop.store(true, Ordering::Relaxed);
+                    self.error
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .get_or_insert(error);
                 }
             }
         }
@@ -213,9 +220,23 @@ impl Shared<'_> {
         }
         let mut ready = Vec::with_capacity(group.len());
         let mut doubtful = Vec::new();
-        for (index, answer) in group.iter().zip(answers) {
-            match self.judge(*index, &answer, false) {
-                Some(good) if !good.issue.is_some_and(|issue| issue.is_worth_asking()) => {
+        let judged: Vec<_> = group
+            .iter()
+            .zip(answers)
+            .map(|(index, answer)| (index, self.judge(*index, &answer, false)))
+            .collect();
+        let is_english = |line: &Translated| line.issue == Some(Issue::LeftoverEnglish);
+        let english = judged
+            .iter()
+            .filter(|(_, line)| line.as_ref().is_some_and(is_english));
+        // Одно слово модель забыла, а если так везде, она и снова ответит так же.
+        let is_rare = english.count() <= MAX_ENGLISH;
+        for (index, line) in judged {
+            match line {
+                Some(good)
+                    if !good.issue.is_some_and(|issue| issue.is_worth_asking())
+                        || (is_english(&good) && !is_rare) =>
+                {
                     ready.push((*index, good));
                 }
                 other => doubtful.push((*index, other)),
@@ -348,6 +369,7 @@ impl Shared<'_> {
         // Проверки понимают только обычные буквы, поэтому заглавные в конце.
         let source = self.work.names.quiet(line.text);
         let text = gender::fix_names(&source, &text, self.work.checker.cast);
+        let text = polish::keep_letters_at_numbers(&source, text);
         let issue = self.work.checker.issue(&source, line.speaker, &text);
         let text = shout::raise(line.text, text);
         Some(Translated { text, issue })
@@ -368,7 +390,10 @@ impl Shared<'_> {
             if translated.issue.is_none() && translated.text != source {
                 history.add(source, &translated.text);
             }
-            let _ = self.done[*index].set(translated.text.clone());
+            // Иначе следующие строки повторили бы то же английское слово.
+            if translated.issue != Some(Issue::LeftoverEnglish) {
+                let _ = self.done[*index].set(translated.text.clone());
+            }
         }
     }
 
@@ -469,27 +494,63 @@ impl Shared<'_> {
     }
 }
 
-/// Делит строки на просьбы, а просьбы на куски. Порядок сохраняется, только
-/// последние куски идут от длинных к коротким: тогда все места освобождаются
-/// почти одновременно.
-fn lanes(all: &[Line<'_>], wanted: &[usize], parallel: usize) -> Vec<Vec<Vec<usize>>> {
-    let groups = lines::groups(all, wanted);
-    let mut lanes: Vec<Vec<Vec<usize>>> = Vec::new();
-    for group in groups {
-        let scene = all[group[0]].scene;
-        match lanes.last_mut() {
-            Some(lane) if lane.len() < REQUESTS_IN_LANE && all[lane[0][0]].scene == scene => {
-                lane.push(group);
+/// Строки одной просьбы.
+type Group = Vec<usize>;
+
+/// Кто какие просьбы отправляет.
+struct Lanes {
+    /// Куски, за которые ещё никто не взялся.
+    waiting: VecDeque<VecDeque<Group>>,
+    /// Что осталось от куска у каждого места.
+    taken: Vec<VecDeque<Group>>,
+    /// Можно ли забирать конец чужого куска.
+    can_share: bool,
+}
+
+impl Lanes {
+    /// Делит строки на просьбы, а просьбы на куски. Порядок сохраняется, только
+    /// последние куски идут от длинных к коротким: тогда все места
+    /// освобождаются почти одновременно.
+    fn new(all: &[Line<'_>], wanted: &[usize], parallel: usize) -> Self {
+        let mut lanes: Vec<VecDeque<Group>> = Vec::new();
+        for group in lines::groups(all, wanted) {
+            let scene = all[group[0]].scene;
+            match lanes.last_mut() {
+                Some(lane) if lane.len() < REQUESTS_IN_LANE && all[lane[0][0]].scene == scene => {
+                    lane.push_back(group);
+                }
+                _ => lanes.push(VecDeque::from([group])),
             }
-            _ => lanes.push(vec![group]),
+        }
+        let last = lanes.len().saturating_sub(parallel * 2);
+        lanes[last..].sort_by_cached_key(|lane| {
+            let letters = lane.iter().flatten().map(|index| all[*index].text.len());
+            Reverse(letters.sum::<usize>())
+        });
+        let requests = lanes.iter().map(VecDeque::len).sum::<usize>();
+        Self {
+            taken: vec![VecDeque::new(); parallel.min(lanes.len())],
+            can_share: requests >= parallel * WORTH_SHARING,
+            waiting: lanes.into(),
         }
     }
-    let last = lanes.len().saturating_sub(parallel * 2);
-    lanes[last..].sort_by_cached_key(|lane| {
-        let letters = lane.iter().flatten().map(|index| all[*index].text.len());
-        Reverse(letters.sum::<usize>())
-    });
-    lanes
+
+    /// Следующая просьба этого места: из своего куска, потом из нового. Когда
+    /// новых нет, место забирает конец самого длинного чужого куска: иначе под
+    /// конец перевода почти все ждали бы нескольких последних.
+    fn next(&mut self, place: usize) -> Option<Group> {
+        if self.taken[place].is_empty() {
+            self.taken[place] = match self.waiting.pop_front() {
+                Some(lane) => lane,
+                None if !self.can_share => return None,
+                None => {
+                    let longest = self.taken.iter_mut().max_by_key(|lane| lane.len())?;
+                    longest.split_off(longest.len() / 2)
+                }
+            };
+        }
+        self.taken[place].pop_front()
+    }
 }
 
 /// Одинаковые строки переводятся один раз. Возвращает номера первых и для
@@ -511,4 +572,36 @@ pub fn distinct(lines: &[Line<'_>]) -> (Vec<usize>, HashMap<usize, Vec<usize>>) 
         }
     }
     (wanted, repeats)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn free_place_takes_the_end_of_the_longest_lane() {
+        let texts: Vec<_> = (0..12 * 9).map(|i| format!("Line {i:03}")).collect();
+        let all: Vec<_> = texts.iter().map(|text| Line::new(text)).collect();
+        let wanted: Vec<_> = (0..all.len()).collect();
+        // Девять просьб: два куска по четыре и один из одной.
+        let mut lanes = Lanes::new(&all, &wanted, 2);
+        assert_eq!((lanes.waiting.len(), lanes.taken.len()), (3, 2));
+        let mut next = |place| lanes.next(place).map(|group| group[0] / 12);
+        assert_eq!([next(0), next(1), next(1)], [Some(0), Some(4), Some(5)]);
+        assert_eq!([next(1), next(1), next(1)], [Some(6), Some(7), Some(8)]);
+        // Новых кусков нет, а у первого места остались просьбы 1, 2 и 3.
+        assert_eq!([next(1), next(1)], [Some(2), Some(3)]);
+        assert_eq!([next(1), next(0), next(1)], [Some(1), None, None]);
+    }
+
+    #[test]
+    fn short_text_is_not_shared() {
+        let texts: Vec<_> = (0..12 * 5).map(|i| format!("Line {i:03}")).collect();
+        let all: Vec<_> = texts.iter().map(|text| Line::new(text)).collect();
+        let wanted: Vec<_> = (0..all.len()).collect();
+        let mut lanes = Lanes::new(&all, &wanted, 2);
+        let mut next = |place| lanes.next(place).map(|group| group[0] / 12);
+        assert_eq!([next(0), next(1), next(1)], [Some(0), Some(4), None]);
+        assert_eq!(next(0), Some(1));
+    }
 }

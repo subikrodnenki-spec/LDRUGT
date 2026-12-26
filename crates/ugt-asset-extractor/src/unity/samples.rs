@@ -47,6 +47,99 @@ pub fn bundle(tables: &[StringTable], compressed: bool) -> Vec<u8> {
     bytes
 }
 
+/// Объект сцены: класс его скрипта и строки, которые в нём записаны.
+pub type Behaviour<'a> = (&'a str, &'a [&'a str]);
+
+/// Файл сцены без описания полей, как в готовых играх. Скрипты лежат в нём же.
+#[must_use]
+pub fn scene(behaviours: &[Behaviour<'_>]) -> Vec<u8> {
+    let mut objects = Vec::new();
+    for (number, (class, texts)) in behaviours.iter().enumerate() {
+        let script = number as i64 + 1000;
+        let mut content = Vec::new();
+        text(&mut content, class);
+        content.extend([0; 20]);
+        text(&mut content, class);
+        objects.push((script, 1, content));
+        let mut content = vec![0; 20];
+        content.extend(script.to_le_bytes());
+        text(&mut content, "");
+        // Цвет и другие числа перед текстом.
+        content.extend([0, 0, 128, 63].repeat(4));
+        for line in *texts {
+            text(&mut content, line);
+        }
+        objects.push((number as i64 + 1, 0, content));
+    }
+    without_fields(&objects)
+}
+
+/// Таблица языков плагина `I2 Localization`.
+#[must_use]
+pub fn language_table(languages: &[(&str, &str)], terms: &[(&str, &[&str])]) -> Vec<u8> {
+    let mut content = vec![0; 28];
+    text(&mut content, "I2Languages");
+    content.extend([0; 12]);
+    content.extend(size(terms.len()).to_le_bytes());
+    for (name, texts) in terms {
+        text(&mut content, name);
+        content.extend([0; 4]);
+        content.extend(size(texts.len()).to_le_bytes());
+        for line in *texts {
+            text(&mut content, line);
+        }
+        content.extend(size(texts.len()).to_le_bytes());
+        content.resize(content.len() + texts.len(), 0);
+        align(&mut content, 4);
+        content.extend([0; 4]);
+    }
+    content.extend([0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0]);
+    content.extend(size(languages.len()).to_le_bytes());
+    for (name, code) in languages {
+        text(&mut content, name);
+        text(&mut content, code);
+        content.extend([0; 4]);
+    }
+    without_fields(&[(1, 0, content)])
+}
+
+/// Номер объекта, номер типа (0: `MonoBehaviour`, 1: `MonoScript`), содержимое.
+fn without_fields(objects: &[(i64, u32, Vec<u8>)]) -> Vec<u8> {
+    let mut bytes = vec![0; 48];
+    bytes.extend(b"2022.3.62f3\0");
+    bytes.extend(19_i32.to_le_bytes());
+    bytes.push(0);
+    bytes.extend(2_u32.to_le_bytes());
+    for class in [114_i32, 115] {
+        bytes.extend(class.to_le_bytes());
+        bytes.extend([0; 3]);
+        bytes.resize(bytes.len() + if class == 114 { 32 } else { 16 }, 0);
+    }
+    bytes.extend(size(objects.len()).to_le_bytes());
+    let mut data = Vec::new();
+    for (id, kind, content) in objects {
+        align(&mut data, 16);
+        align(&mut bytes, 4);
+        bytes.extend(id.to_le_bytes());
+        bytes.extend(u64::from(size(data.len())).to_le_bytes());
+        bytes.extend(size(content.len()).to_le_bytes());
+        bytes.extend(kind.to_le_bytes());
+        data.extend(content);
+    }
+    // Ни ссылок на скрипты, ни других файлов.
+    bytes.extend([0; 8]);
+    let metadata = size(bytes.len() - 48);
+    align(&mut bytes, 16);
+    let data_start = u64::from(size(bytes.len()));
+    bytes.extend(data);
+    let total = u64::from(size(bytes.len()));
+    bytes[8..12].copy_from_slice(&22_u32.to_be_bytes());
+    bytes[20..24].copy_from_slice(&metadata.to_be_bytes());
+    bytes[24..32].copy_from_slice(&total.to_be_bytes());
+    bytes[32..40].copy_from_slice(&data_start.to_be_bytes());
+    bytes
+}
+
 /// Поля таблицы: уровень, массив ли это, тип, имя, размер, выравнивание.
 const FIELDS: [(u8, bool, &str, &str, i32, i32); 19] = [
     (0, false, "MonoBehaviour", "Base", -1, 0),

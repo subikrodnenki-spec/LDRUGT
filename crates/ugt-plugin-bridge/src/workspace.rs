@@ -16,10 +16,13 @@ use crate::unpack::unpack;
 use crate::{PluginError, io_error};
 
 const TRANSLATOR: &str = "BepInEx/plugins/XUnity.AutoTranslator";
-/// Единственный переводчик из архива, который нужен. Остальные отправляют
-/// текст в интернет, поэтому в игру они вообще не попадают.
-const LOCAL_ENDPOINT: &str =
-    "BepInEx/plugins/XUnity.AutoTranslator/Translators/CustomTranslate.dll";
+const TRANSLATOR_CORE: &str =
+    "BepInEx/plugins/XUnity.AutoTranslator/XUnity.AutoTranslator.Plugin.Core.dll";
+/// Переводчики из архива отправляют текст в интернет, поэтому в игру они не
+/// попадают. Вместо них ставится собственный: он спрашивает только UGT.
+const ENDPOINTS: &str = "BepInEx/plugins/XUnity.AutoTranslator/Translators/";
+const LOCAL_ENDPOINT: &str = "BepInEx/plugins/XUnity.AutoTranslator/Translators/UgtServer.dll";
+const LOCAL_ENDPOINT_LIBRARY: &[u8] = include_bytes!("../../../mod/server/UgtServer.dll");
 /// Настройки второй части мода: она создаёт их при первом запуске.
 const REDIRECTOR_CONFIG: &str = "BepInEx/config/gravydevsupreme.xunity.resourceredirector.cfg";
 /// Собственное дополнение UGT: папка `mod`, собирается `build-mod.ps1`.
@@ -49,6 +52,8 @@ pub enum TextAddon {
 pub struct Workspace {
     /// Подходящий `BepInEx` уже стоит.
     pub loader_present: bool,
+    /// Настройки загрузчика остались рядом с модами пользователя.
+    pub loader_config_present: bool,
     pub backend: ScriptingBackend,
     pub architecture: Architecture,
     /// Исправление для 32-разрядных игр осталось от прошлой установки вместе с
@@ -86,6 +91,7 @@ impl Workspace {
         if has(loader) {
             return Ok(Self {
                 loader_present: true,
+                loader_config_present: true,
                 backend,
                 architecture,
                 x86_fix_present: root.join(X86_FIX).is_file(),
@@ -100,6 +106,7 @@ impl Workspace {
         }
         Ok(Self {
             loader_present: false,
+            loader_config_present: has(config::LOADER_CONFIG),
             backend,
             architecture,
             x86_fix_present: false,
@@ -165,7 +172,7 @@ pub fn assemble(
         files.extend(unpack(package.name, bytes, is_needed)?);
     }
     let has = |path: &str| files.iter().any(|file| file.relative_path == path);
-    if !has(LOCAL_ENDPOINT) || !(workspace.loader_present || has("winhttp.dll")) {
+    if !has(TRANSLATOR_CORE) || !(workspace.loader_present || has("winhttp.dll")) {
         return Err(PluginError::Archive {
             name: "мода",
             reason: "в нём нет нужных файлов".to_owned(),
@@ -175,6 +182,10 @@ pub fn assemble(
         config::TRANSLATOR_CONFIG,
         &config::translator(game),
     ));
+    files.push(BuiltFile {
+        relative_path: LOCAL_ENDPOINT.to_owned(),
+        bytes: LOCAL_ENDPOINT_LIBRARY.to_vec(),
+    });
     if let Some(addon) = workspace.text_addon {
         let library = match workspace.backend {
             ScriptingBackend::Mono => TEXT_ADDON_MONO,
@@ -203,7 +214,7 @@ pub fn assemble(
             bytes: X86_FIX_LIBRARY.to_vec(),
         });
     }
-    if !workspace.loader_present {
+    if !workspace.loader_present && !workspace.loader_config_present {
         files.push(text_file(config::LOADER_CONFIG, config::LOADER));
     }
     Ok(files)
@@ -211,8 +222,7 @@ pub fn assemble(
 
 fn is_needed(path: &str) -> bool {
     let is_document = path == "changelog.txt" || path.ends_with(".md") || path.ends_with(".xml");
-    let is_endpoint = path.starts_with("BepInEx/plugins/XUnity.AutoTranslator/Translators/");
-    !is_document && (!is_endpoint || path == LOCAL_ENDPOINT)
+    !is_document && !path.starts_with(ENDPOINTS)
 }
 
 fn text_file(path: &str, text: &str) -> BuiltFile {
@@ -232,14 +242,19 @@ pub struct Cleaned {
 /// Убирает то, что моды создали во время игры. Вызывается до удаления
 /// установленных файлов и убирает из списка `backup` те, что ещё нужны чужим
 /// модам. Накопленные переводы сохраняются рядом с резервной копией.
-pub fn clean_up(root: &Path, backup: &mut Backup) -> Result<Cleaned, PluginError> {
+///
+/// `renewing`: мод сейчас же поставят снова. Свой загрузчик тогда ставится
+/// заново, даже если им пользуются чужие моды: иначе UGT забыл бы, что он свой,
+/// и потом не убрал бы его.
+pub fn clean_up(root: &Path, backup: &mut Backup, renewing: bool) -> Result<Cleaned, PluginError> {
     let ours: HashSet<String> = backup
         .files
         .iter()
         .map(|file| file.relative_path.to_lowercase())
         .collect();
     let installed_loader = ours.contains("winhttp.dll");
-    let kept_loader = installed_loader && has_other_mods(root, &ours)?;
+    let has_neighbours = installed_loader && has_other_mods(root, &ours)?;
+    let kept_loader = has_neighbours && !renewing;
 
     let translations = root.join(TRANSLATIONS);
     if translations.is_dir() {
@@ -254,7 +269,13 @@ pub fn clean_up(root: &Path, backup: &mut Backup) -> Result<Cleaned, PluginError
         .files
         .retain(|file| file.relative_path != config::TRANSLATOR_CONFIG);
 
-    if installed_loader && !kept_loader {
+    if has_neighbours && renewing {
+        // Здесь могут быть и настройки, которые нужны чужим модам.
+        backup
+            .files
+            .retain(|file| file.relative_path != config::LOADER_CONFIG);
+    }
+    if installed_loader && !has_neighbours {
         // `patchers` загрузчик создаёт пустой; чужих файлов там нет, это уже
         // проверил `has_other_mods`.
         for folder in ["config", "cache", "interop", "unity-libs", "patchers"] {

@@ -6,7 +6,7 @@ use ugt_core::{EngineFindings, InspectError, TextFormat};
 use crate::text;
 
 /// Глубже этого файлы локализации не ищем.
-const MAX_DEPTH: usize = 6;
+const MAX_DEPTH: usize = 7;
 /// Файлы локализации занимают мегабайты, а не сотни мегабайт.
 const MAX_SIZE: u64 = 64 << 20;
 const STRING_TABLES: &str = "localization-string-tables-";
@@ -20,7 +20,10 @@ const HINTS: [&str; 6] = [
     "subtitle",
 ];
 
-/// Ищет в `StreamingAssets` таблицы Unity Localization и отдельные файлы
+/// Здесь лежат код, библиотеки и описания самой Unity.
+const SERVICE_FOLDERS: [&str; 4] = ["managed", "plugins", "resources", "il2cpp_data"];
+
+/// Ищет в данных игры таблицы Unity Localization и отдельные файлы
 /// локализации в JSON, XML и CSV. Остаются только файлы, где UGT нашёл
 /// английский текст.
 pub fn inspect(
@@ -28,10 +31,7 @@ pub fn inspect(
     data: &Path,
     findings: &mut EngineFindings,
 ) -> Result<(), InspectError> {
-    let assets = data.join("StreamingAssets");
-    if root.join(&assets).is_dir() {
-        visit(root, &assets, 0, findings)?;
-    }
+    visit(root, data, 0, findings)?;
     findings.languages.sort_unstable();
     findings.languages.dedup();
     findings.has_russian |= findings
@@ -54,7 +54,11 @@ fn visit(
         let kind = entry.file_type().map_err(InspectError::at(&full))?;
         let relative = folder.join(entry.file_name());
         if kind.is_dir() {
-            if depth < MAX_DEPTH {
+            let is_service = entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| SERVICE_FOLDERS.contains(&name.to_lowercase().as_str()));
+            if depth < MAX_DEPTH && !(depth == 0 && is_service) {
                 visit(root, &relative, depth + 1, findings)?;
             }
         } else if kind.is_file()
@@ -114,10 +118,11 @@ fn loose_format(relative: &Path, name: &str) -> Option<TextFormat> {
         _ => return None,
     };
     let path = relative.to_string_lossy().to_lowercase().replace('\\', "/");
-    let (_, inside_assets) = path.split_once("streamingassets")?;
+    // В названии самой игры эти слова ничего не значат.
+    let inside_data = &path[path.find("_data/")? + "_data".len()..];
     HINTS
         .iter()
-        .any(|hint| inside_assets.contains(hint))
+        .any(|hint| inside_data.contains(hint))
         .then_some(format)
 }
 
@@ -146,6 +151,8 @@ mod tests {
             format("game_data/streamingassets/localization/en.json"),
             Some(TextFormat::Json)
         );
+        assert_eq!(format("game_data/lang/en.json"), Some(TextFormat::Json));
+        assert_eq!(format("game_data/runtime.json"), None);
         assert_eq!(format("game_data/streamingassets/levels/1.json"), None);
         assert_eq!(format("localized_data/streamingassets/levels/1.json"), None);
         assert_eq!(

@@ -4,12 +4,13 @@
 //! строки, в которые игра подставляет имена и числа: их узнаёт сервер UGT.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 use ugt_core::BuiltFile;
+use ugt_translation::loud;
 
 /// Мод читает все файлы `.txt` из этой папки, а свои черновики держит в другом
 /// файле, у которого приоритет ниже.
@@ -29,18 +30,32 @@ static LABEL: LazyLock<Regex> =
 const NUMBER: &str = r"(\{#[C-\\]\}|\d+(?:[.,]\d+)*)";
 /// Короткий образец вроде «{0} left» подошёл бы и к чужим строкам.
 const MIN_LETTERS: usize = 12;
+/// Заглавными игры пишут названия кнопок и настроек, а не целые абзацы.
+const LONGEST_LOUD: usize = 80;
 
 /// Файл перевода для мода.
 #[must_use]
 pub fn ready_file(translations: &[(String, String)]) -> BuiltFile {
     let mut text = String::from("// Перевод, который UGT сделал до запуска игры\n");
-    for (source, translation) in translations {
-        // Так мод отмечает правила, а не обычные строки.
-        let is_rule = source.starts_with("r:") || source.starts_with("sr:");
-        if !is_rule && !PLACE.is_match(&LABEL.replace_all(source, "")) {
+    // Так мод отмечает правила, а не обычные строки.
+    let is_rule = |source: &str| source.starts_with("r:") || source.starts_with("sr:");
+    let mut write = |source: &str, translation: &str| {
+        if !is_rule(source) && !PLACE.is_match(&LABEL.replace_all(source, "")) {
             // Запись в строку не может закончиться ошибкой.
             let (source, translation) = (with_mod_labels(source), with_mod_labels(translation));
             let _ = writeln!(text, "{}={}", escape(&source), escape(&translation));
+        }
+    };
+    let mut written: HashSet<Cow<'_, str>> = HashSet::new();
+    for (source, translation) in translations {
+        write(source, translation);
+        written.insert(Cow::Borrowed(source));
+    }
+    // В файле игры «Weapon Position», а на экране бывает «WEAPON POSITION».
+    for (source, translation) in translations {
+        let is_label = source.chars().count() <= LONGEST_LOUD && !is_rule(source);
+        if is_label && written.insert(Cow::Owned(loud(source))) {
+            write(&loud(source), &loud(translation));
         }
     }
     BuiltFile {
@@ -82,6 +97,8 @@ fn escape(text: &str) -> String {
 #[derive(Default)]
 pub struct Ready {
     exact: HashMap<String, String>,
+    /// Те же строки, если игра напишет их заглавными.
+    loud: HashMap<String, String>,
     patterns: Vec<Pattern>,
 }
 
@@ -101,6 +118,10 @@ impl Ready {
                 ready.patterns.extend(Pattern::new(&source, translation));
             } else {
                 ready
+                    .loud
+                    .entry(source.trim().to_uppercase())
+                    .or_insert_with(|| loud(&translation));
+                ready
                     .exact
                     .entry(source.trim().to_owned())
                     .or_insert(translation);
@@ -115,11 +136,22 @@ impl Ready {
 
     pub fn find(&self, text: &str) -> Option<String> {
         let text = text.trim();
-        self.exact.get(text).cloned().or_else(|| {
-            self.patterns
-                .iter()
-                .find_map(|pattern| pattern.fill(text, &self.exact))
+        self.whole(text).map(str::to_owned).or_else(|| {
+            let is_loud = loud(text) == text;
+            self.patterns.iter().find_map(|pattern| {
+                let filled = pattern.fill(text, |value| self.whole(value))?;
+                Some(if is_loud { loud(&filled) } else { filled })
+            })
         })
+    }
+
+    fn whole(&self, text: &str) -> Option<&str> {
+        let exact = self.exact.get(text);
+        let found = exact.or_else(|| {
+            let is_loud = loud(text) == text;
+            is_loud.then(|| self.loud.get(&text.to_uppercase()))?
+        });
+        found.map(String::as_str)
     }
 }
 
@@ -131,7 +163,7 @@ impl Pattern {
         if letters < MIN_LETTERS || rest.contains(['{', '}']) {
             return None;
         }
-        let mut text = String::from("(?s)^");
+        let mut text = String::from("(?si)^");
         let mut parts = Vec::new();
         let mut copied = 0;
         for part in PART.find_iter(source) {
@@ -155,9 +187,13 @@ impl Pattern {
     }
 
     /// Подставляет в перевод то, что игра подставила в строку.
-    fn fill(&self, text: &str, known: &HashMap<String, String>) -> Option<String> {
+    fn fill<'a>(
+        &self,
+        text: &'a str,
+        known: impl Fn(&'a str) -> Option<&'a str>,
+    ) -> Option<String> {
         let found = self.text.captures(text)?;
-        let mut values: HashMap<&str, &str> = HashMap::new();
+        let mut values: HashMap<&str, &'a str> = HashMap::new();
         for (part, value) in self.parts.iter().zip(found.iter().skip(1)) {
             let value = value?.as_str();
             if *values.entry(part).or_insert(value) != value {
@@ -170,7 +206,7 @@ impl Pattern {
                 return place[0].to_owned();
             };
             used += 1;
-            known.get(*value).map_or(*value, String::as_str).to_owned()
+            known(value).unwrap_or(value).to_owned()
         });
         // Потерянное число или имя хуже, чем ещё один вопрос модели.
         (used >= values.len()).then(|| filled.into_owned())
@@ -211,6 +247,10 @@ mod tests {
                 r"One\r\nTwo=Раз\nДва",
                 r"See https:\u002f\u002fsite=Смотри https:\u002f\u002fsite",
                 r"\u00231 fan=\u00231",
+                r"A \= B\\c=А \= Б",
+                r"ONE\r\nTWO=РАЗ\nДВА",
+                r"SEE HTTPS:\u002f\u002fSITE=СМОТРИ HTTPS:\u002f\u002fSITE",
+                r"\u00231 FAN=\u00231",
             ]
         );
     }
@@ -243,6 +283,35 @@ mod tests {
         );
         assert_eq!(find("You worked {#C} days, Bob! Ann, rest"), None);
         assert_eq!(find("Something else joined"), None);
+    }
+
+    #[test]
+    fn text_written_in_capitals_by_the_game_is_known() {
+        let ready = ready(&[
+            ("Parry <b>Flash</b>", "Вспышка <b>парирования</b>"),
+            ("Intern", "Стажёр"),
+            ("Required position: {State}", "Нужная должность: {State}"),
+            ("BACK", "СПИНА"),
+            ("Back", "Назад"),
+        ]);
+        let find = |text| ready.find(text);
+        assert_eq!(
+            find("PARRY <b>FLASH</b>").as_deref(),
+            Some("ВСПЫШКА <b>ПАРИРОВАНИЯ</b>")
+        );
+        assert_eq!(
+            find("REQUIRED POSITION: INTERN").as_deref(),
+            Some("НУЖНАЯ ДОЛЖНОСТЬ: СТАЖЁР")
+        );
+        assert_eq!(find("BACK").as_deref(), Some("СПИНА"));
+        assert_eq!(find("parry <b>flash</b>"), None);
+        let file = ready_file(&[
+            ("Weapon Position".to_owned(), "Положение оружия".to_owned()),
+            ("WEAPON POSITION".to_owned(), "ГДЕ ОРУЖИЕ".to_owned()),
+        ]);
+        let text = String::from_utf8(file.bytes).expect("это текст");
+        assert_eq!(text.lines().count(), 3, "{text}");
+        assert!(text.ends_with("WEAPON POSITION=ГДЕ ОРУЖИЕ\n"));
     }
 
     #[test]

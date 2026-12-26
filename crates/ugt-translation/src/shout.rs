@@ -148,10 +148,17 @@ impl Names {
 /// Возвращает переводу заглавные буквы, если оригинал был написан ими.
 /// Переменные и теги не меняются.
 pub fn raise(source: &str, translation: String) -> String {
-    if !is_shout(source) {
-        return translation;
+    if is_shout(source) {
+        loud(&translation)
+    } else {
+        translation
     }
-    markup::split(&translation)
+}
+
+/// Тот же текст заглавными. Переменные и теги не меняются.
+#[must_use]
+pub fn loud(text: &str) -> String {
+    markup::split(text)
         .into_iter()
         .map(|piece| match piece {
             Piece::Text(text) => Cow::Owned(text.to_uppercase()),

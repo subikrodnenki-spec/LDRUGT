@@ -1,6 +1,7 @@
 //! Unity: версия движка, Mono или IL2CPP, признаки сетевой игры и файлы
 //! локализации.
 
+mod ahead;
 mod libraries;
 mod localization;
 mod russian;

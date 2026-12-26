@@ -160,6 +160,26 @@ fn xml_languages_are_recognised_in_tags_and_attributes() {
 }
 
 #[test]
+fn word_chosen_from_a_few_is_not_a_text() {
+    let notes = |styles: &[&str]| {
+        let notes: Vec<_> = (styles.iter().enumerate())
+            .map(|(i, style)| format!(r#"{{"Item1":"I am lost, day {i}","Item3":"{style}"}}"#))
+            .collect();
+        let file = format!(r#"{{"notes":[[{}]]}}"#, notes.join(","));
+        let found = texts(Format::Json, "Lang/EN.json", &file);
+        found.iter().filter(|(_, text)| !text.contains(' ')).count()
+    };
+    let styles = ["hand", "print", "hand", "hand", "", "print", "hand", "hand"];
+    assert_eq!(notes(&[styles, styles].concat()), 0);
+    // Разные слова это уже текст, и слова с большой буквы тоже.
+    let words = [
+        "rope", "knife", "water", "bread", "lamp", "map", "coat", "salt",
+    ];
+    assert_eq!(notes(&words), 8);
+    assert_eq!(notes(&["Rare"; 9]), 9);
+}
+
+#[test]
 fn damage_outside_the_text_is_noticed() {
     let file = br#"{"a":"Hello there","n":1}"#;
     let same = |built: &[u8]| differs_only_in_text(Format::Json, file, built);

@@ -12,6 +12,7 @@ use ugt_plugin_bridge::{
 };
 use ugt_translation::Checker;
 
+use crate::patch::Patch;
 use crate::progress::{Summary, Tracker};
 use crate::{BuildError, LoadModel, Localizer, Request, Subject};
 
@@ -118,7 +119,7 @@ impl Localizer<'_> {
             self.fetch_again(&subject.report, installed, tracker)?;
             // Всё нужное скачано, осталось меньше секунды.
             tracker.commit();
-            self.uninstall(game)?;
+            self.remove(game, true)?;
         }
         let plan = PluginPlan::new(&subject.report)?;
         let (_, workspace) = inspect(&subject.report)?;
@@ -182,18 +183,25 @@ impl Localizer<'_> {
         summary: &mut Summary,
     ) -> Result<Vec<(String, String)>, BuildError> {
         let report = &subject.report;
-        if report.text_resources.is_empty() {
-            return Ok(Vec::new());
-        }
         self.enter(tracker, job, JobState::Extracting)?;
         let files = DiskFiles {
             root: &report.install_path,
         };
         let adapter = self.adapter(report)?;
-        let mut strings = adapter.extract(&files, &report.text_resources)?;
-        self.store.save_strings(&subject.version, &strings)?;
-        let patch = self.compare(request.game, &subject.version, &strings)?;
-        summary.changes = patch.changes;
+        let mut strings = Vec::new();
+        let mut patch = Patch::default();
+        if !report.text_resources.is_empty() {
+            strings = adapter.extract(&files, &report.text_resources)?;
+            self.store.save_strings(&subject.version, &strings)?;
+            patch = self.compare(request.game, &subject.version, &strings)?;
+            summary.changes = patch.changes;
+        }
+        let hidden = adapter.hidden(&report.install_path)?;
+        self.store.save_live_strings(&subject.version, &hidden)?;
+        strings.extend(hidden);
+        if strings.is_empty() {
+            return Ok(Vec::new());
+        }
         // Мод узнаёт строку по тексту, поэтому одинаковым хватит одного перевода.
         let mut seen = HashSet::new();
         strings.retain(|string| seen.insert(string.text.clone()));

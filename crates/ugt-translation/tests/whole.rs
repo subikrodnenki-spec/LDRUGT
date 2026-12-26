@@ -420,3 +420,43 @@ fn long_translation_is_asked_to_be_shorter() {
         );
     }
 }
+
+#[test]
+fn forgotten_english_word_is_asked_again_only_when_it_is_rare() {
+    let requests = |bad: usize| {
+        let texts = numbered(24);
+        let model = Model::new(1, move |request, _| {
+            let is_first = request.lines.len() > 1;
+            let forget = |(index, line): (usize, String)| {
+                let is_bad = is_first && index < bad;
+                line + if is_bad { " number" } else { "" }
+            };
+            Ok(plain(request).into_iter().enumerate().map(forget).collect())
+        });
+        let mut marked = 0;
+        Translator::new(&model)
+            .translate_all(&lines(&texts), &mut |batch| {
+                marked += batch
+                    .iter()
+                    .filter(|(_, line)| line.issue.is_some())
+                    .count();
+                Wish::Continue
+            })
+            .expect("перевод готов");
+        (model.requests(), marked)
+    };
+    let (rare, marked) = requests(2);
+    assert_eq!((rare.len(), marked), (2 + 4, 0));
+
+    let (common, marked) = requests(8);
+    assert_eq!((common.len(), marked), (2, 16));
+    // Модель повторила бы английское слово и в следующих строках.
+    let before = &common[1].before;
+    assert!(
+        before
+            .iter()
+            .filter_map(|line| line.translation.as_ref())
+            .all(|text| !text.contains("number")),
+        "{before:?}"
+    );
+}

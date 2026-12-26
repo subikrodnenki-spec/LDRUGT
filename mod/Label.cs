@@ -12,7 +12,12 @@ namespace Ugt
     {
         private const float Smallest = 0.5f, Step = 0.94f, Spare = 1.03f;
         /// Если английский вылезал из рамки настолько, рамка ничего не значит.
-        private const float Loose = 1.2f;
+        internal const float Loose = 1.2f;
+        /// Тогда русскому можно занять столько места по сравнению с английским.
+        internal const float Extra = 1.25f;
+        /// Столько от ширины кнопки занимает надпись. Остальное скруглённые края
+        /// рисунка и пустое место вокруг него: в 9th Dawn III это пятая часть.
+        private const float Inside = 0.78f;
         /// Столько раз после замены текста игра может передвинуть надпись.
         private const int Looks = 4;
         /// Если буквы не появляются дольше, печать по буквам закончилась.
@@ -31,6 +36,11 @@ namespace Ugt
         private float size, given;
         // Место, которое можно занять. Ноль: ещё не измерено.
         private float maxWidth, maxHeight;
+        // Английский вылезал из рамки вниз.
+        private bool isLoose;
+        // Сколько места на кнопке. Отрицательное: ещё не измерено, ноль: это не
+        // кнопка или она ничего не ограничивает.
+        private float button;
 
         /// Русский текст появился при последнем взгляде.
         public bool IsNew { get; private set; }
@@ -61,6 +71,8 @@ namespace Ugt
                 open = false;
                 since = now;
                 maxWidth = maxHeight = 0;
+                isLoose = false;
+                button = -1;
                 return false;
             }
             if (!Cyrillic.IsIn(current)) return false;
@@ -116,7 +128,14 @@ namespace Ugt
         private bool Shrink()
         {
             if (Width < 1) return false;
-            var fraction = Fraction();
+            // Измерения ниже портят строки, поэтому они проверяются первыми.
+            var isTorn = !onlyWide && Wraps && IsTorn();
+            if (Spread())
+            {
+                looks = Looks;
+                return true;
+            }
+            var fraction = Fraction(isTorn);
             if (fraction >= 1) return false;
             if (IsFitted) return !onlyWide && LowerLimit();
             var current = Members.Number(text, "fontSize", 0);
@@ -133,9 +152,15 @@ namespace Ugt
         }
 
         /// Во сколько раз уменьшить буквы, чтобы всё поместилось.
-        private float Fraction()
+        private float Fraction(bool isTorn)
         {
             var wraps = Wraps;
+            if (button < 0) button = Button();
+            if (button > 0)
+            {
+                var line = Members.Number(text, "preferredWidth", 0);
+                if (line > button * Spare && line <= Width * Spare) return button / line;
+            }
             if (!wraps)
             {
                 var width = Members.Number(text, "preferredWidth", 0);
@@ -144,13 +169,52 @@ namespace Ugt
                 return width <= maxWidth * Spare ? 1 : maxWidth / width;
             }
             if (onlyWide) return 1;
-            var fraction = IsTorn() || (isMesh && Members.Is(text, "isTextTruncated")) ? Step : LongestWord();
             var height = Members.Number(text, "preferredHeight", 0);
-            if (Height < 1 || height <= Height * Spare || Grows()) return fraction;
-            if (maxHeight == 0) maxHeight = Room(Height, Original.Height(text, Original.Of(text), isMesh, Width));
+            var isHigh = Height >= 1 && height > Height * Spare && !Grows();
+            if (isHigh && maxHeight == 0)
+            {
+                var english = Original.Height(text, Original.Of(text), isMesh, Width);
+                isLoose = english > Height * Loose;
+                maxHeight = isLoose ? english * Extra : Math.Max(Height, english);
+            }
+            // Если и английский вылезал из рамки, обрезанный конец ничего не значит.
+            var isCut = isMesh && !isLoose && Members.Is(text, "isTextTruncated");
+            var fraction = isTorn || isCut ? Step : LongestWord();
+            if (!isHigh) return fraction;
             // В строку из букв поменьше помещается больше слов, поэтому высота
             // меняется как квадрат их размера.
             return height <= maxHeight * Spare ? fraction : Math.Min(fraction, (float)Math.Sqrt(maxHeight / height));
+        }
+
+        // Надпись бывает намного шире кнопки, на которой лежит: английское слово
+        // короткое, и авторы игры этого не замечали.
+        private float Button()
+        {
+            var parent = box.parent;
+            if (parent == null || !Members.Has(parent, "Image")) return 0;
+#if IL2CPP
+            var frame = Members.Wrap(parent, typeof(RectTransform)) as RectTransform;
+#else
+            var frame = parent as RectTransform;
+#endif
+            var scale = Members.Number(Members.Get(box, "localScale"), "x", 1);
+            if (frame == null || scale <= 0) return 0;
+            var shown = frame.rect.width / scale;
+            if (shown < 1 || shown >= Width) return 0;
+            var english = Original.Width(text, Original.Of(text), isMesh);
+            // Английский шире рисунка: это не кнопка, а, например, значок рядом.
+            return english <= 0 || english > shown ? 0 : Math.Max(english, shown * Inside);
+        }
+
+        // Английский помещался в одну строку, и промежуток между строками никто
+        // не проверял. Если он отрицательный, русские строки налезают друг на друга.
+        private bool Spread()
+        {
+            if (!isMesh || Members.Number(text, "lineSpacing", 0) >= 0 || !Wraps) return false;
+            if (Members.Number(Members.Get(text, "textInfo"), "lineCount", 0) < 2) return false;
+            var english = Original.Of(text);
+            if (string.IsNullOrEmpty(english) || english.IndexOf('\n') >= 0) return false;
+            return Original.Width(text, english, true) <= Width * Spare && Members.Set(text, "lineSpacing", 0f);
         }
 
         private static float Room(float box, float english)

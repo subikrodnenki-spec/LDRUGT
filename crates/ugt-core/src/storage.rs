@@ -169,6 +169,14 @@ pub trait LocalizationStore: Send + Sync {
     /// Строки этой сборки, которые мод присылал во время игры.
     fn live_strings(&self, version: &VersionId) -> Result<Vec<SourceString>, StorageError>;
 
+    /// Запоминает строки, которые игра покажет через мод. Все они должны лежать
+    /// в [`LIVE_RESOURCE`](crate::LIVE_RESOURCE).
+    fn save_live_strings(
+        &self,
+        version: &VersionId,
+        strings: &[SourceString],
+    ) -> Result<(), StorageError>;
+
     /// Сохраняет перевод строки, которую мод прислал во время игры.
     fn save_live_translation(
         &self,

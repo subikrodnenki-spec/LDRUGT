@@ -1,9 +1,10 @@
 //! Команды обновления самой программы.
 
+use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -15,6 +16,11 @@ use winreg::enums::{HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE};
 use crate::commands::{CommandError, database, in_background};
 use crate::models::Download;
 use crate::state::AppState;
+
+/// С этим словом программа открывает свою новую версию.
+pub const AFTER_UPDATE: &str = "--after-update";
+/// Прежняя версия закрывается за доли секунды.
+const CLOSING_LIMIT: Duration = Duration::from_secs(5);
 
 /// Событие с ходом скачивания: доля от 0 до 1.
 const PROGRESS_EVENT: &str = "update-progress";
@@ -130,6 +136,7 @@ async fn install(app: &AppHandle, state: &AppState) -> Result<(), CommandError> 
         let exe = exe()?;
         ugt_update::replace(&exe, &program)?;
         Command::new(&exe)
+            .arg(AFTER_UPDATE)
             .spawn()
             .map_err(CommandError::RestartByHand)
     })
@@ -145,6 +152,15 @@ fn newest(source: &Updates) -> Result<Option<Release>, UpdateError> {
 
 fn exe() -> Result<PathBuf, UpdateError> {
     std::env::current_exe().map_err(UpdateError::Replace)
+}
+
+/// Ждёт, пока прежняя версия закроется и освободит порт для игр.
+pub fn wait_for_old_version() {
+    let address = (Ipv4Addr::LOCALHOST, ugt_plugin_bridge::port());
+    let started = Instant::now();
+    while TcpListener::bind(address).is_err() && started.elapsed() < CLOSING_LIMIT {
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// Убирает прежнюю версию после обновления.

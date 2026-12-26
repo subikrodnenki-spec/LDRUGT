@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use ugt_core::{
-    CancelToken, Engine, GameId, GameRepository, JobState, Origin, ReviewStatus, StoredTranslation,
-    TextAdapter,
+    CancelToken, Engine, GameId, GameRepository, JobState, LocalizationStore, Origin, ReviewStatus,
+    StoredTranslation, TextAdapter,
 };
 use ugt_database::{Database, Filter};
 use ugt_game_scanner::Scanner;
-use ugt_localization_builder::{BuildError, Localizer, Progress, Request, Summary};
+use ugt_localization_builder::{BuildError, Localizer, Lost, Progress, Request, Summary};
 use ugt_plugin_bridge::{Package, PackageSource, PluginError};
 use ugt_rpgmaker_adapter::RpgMakerAdapter;
 use ugt_translation::{TranslationError, TranslationProvider};
@@ -235,7 +235,7 @@ fn copies_do_not_pile_up_after_the_original_is_back() {
 
 #[test]
 fn closed_model_is_started_again_and_ready_lines_are_kept() {
-    for (crashes, is_translated) in [(2, true), (3, false)] {
+    for (crashes, is_translated) in [(2, true), (4, false)] {
         let world = World::new();
         let model = Arc::new(Fake {
             crashes: AtomicUsize::new(crashes),
@@ -255,7 +255,7 @@ fn closed_model_is_started_again_and_ready_lines_are_kept() {
         );
         assert_eq!(result.is_ok(), is_translated, "{result:?}");
         assert_eq!(world.is_translated(), is_translated);
-        assert_eq!(loads.load(Ordering::Relaxed), 3);
+        assert_eq!(loads.load(Ordering::Relaxed), crashes.min(3) + 1);
         assert!(
             model.phrases.load(Ordering::Relaxed) <= 4,
             "готовое не повторяется"
@@ -413,6 +413,69 @@ fn after_a_patch_only_new_lines_are_translated_and_edits_stay() {
         .expect("оригинал возвращается");
     assert_eq!(restored.left_alone, [""; 0]);
     assert_eq!(world.read(EVENTS), patched, "вернулась новая версия файла");
+}
+
+#[test]
+fn deleted_files_are_not_an_update() {
+    let world = World::new();
+    let original = world.read(ITEMS);
+    let model = Arc::new(Fake::default());
+    world.localize(&model).expect("игра переводится");
+    let lost = || {
+        let update = world.localizer().check_update(world.game);
+        let update = update.expect("игра проверяется");
+        assert!(!update.updated, "{update:?}");
+        update.lost
+    };
+    assert_eq!(lost(), None);
+    let asked = model.phrases.load(Ordering::Relaxed);
+
+    // Steam поставил игру заново: файлы на месте, а перевода в них нет.
+    let installation = LocalizationStore::installation(&world.database, world.game);
+    let backup = installation
+        .expect("база читается")
+        .expect("перевод стоит")
+        .backup;
+    for file in &backup.files {
+        let path = world.root().join(&file.relative_path);
+        if file.original_sha256.is_some() {
+            fs::copy(
+                backup.directory.join("files").join(&file.relative_path),
+                path,
+            )
+            .expect("файл возвращён");
+        } else {
+            fs::remove_file(path).expect("файл удалён");
+        }
+    }
+    assert_eq!(world.read(ITEMS), original);
+    assert_eq!(lost(), Some(Lost::Translation));
+    world.localize(&model).expect("перевод ставится снова");
+    assert_eq!(lost(), None);
+    assert_eq!(
+        model.phrases.load(Ordering::Relaxed),
+        asked,
+        "всё из памяти"
+    );
+
+    // От удалённой игры остались exe и чужие файлы.
+    for resource in &world
+        .database
+        .game_report(world.game)
+        .expect("отчёт есть")
+        .text_resources
+    {
+        fs::remove_file(world.root().join(&resource.relative_path)).expect("файл удалён");
+    }
+    assert_eq!(lost(), Some(Lost::Game));
+    let error = world.localize(&model).expect_err("переводить нечего");
+    assert!(error.to_string().contains("нет на диске"), "{error}");
+    fs::remove_dir_all(world.root()).expect("папка удалена");
+    let error = world
+        .localizer()
+        .uninstall(world.game)
+        .expect_err("игры нет");
+    assert!(matches!(error, BuildError::NothingToRestore), "{error}");
 }
 
 #[test]

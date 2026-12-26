@@ -177,6 +177,11 @@ pub fn show_pair(source: &str, translation: Option<&str>, names: &Names) -> Prev
     }
 }
 
+/// Такая строка всегда занимает целую просьбу: соседей у неё не бывает.
+pub fn is_alone(text: &str) -> bool {
+    text.chars().count() >= MAX_CHARS
+}
+
 /// Делит строки на просьбы, сохраняя порядок. Разные сцены вместе попадают,
 /// только если строк слишком мало.
 pub fn groups(all: &[Line<'_>], wanted: &[usize]) -> Vec<Vec<usize>> {
@@ -285,11 +290,12 @@ fn encode(text: &str) -> String {
 pub fn accept(source: &str, answer: &str) -> Option<String> {
     let body = source.trim();
     let (shown, pauses) = Pauses::hide(&encode(&braces::hide(body)));
+    let answer = with_same_gaps(&shown, answer.trim());
     // Проверяется сам ответ: с возвращёнными кодами он уже не выглядел бы пустым.
-    if has_lost_line(&shown, answer.trim()) {
+    if has_lost_line(&shown, &answer) {
         return None;
     }
-    let answer = Colors::hide(&shown).1.restore(answer.trim());
+    let answer = Colors::hide(&shown).1.restore(&answer);
     let answer = Numbers::new(body).hide(&pauses.restore(&answer)?)?;
     let spaced = body.contains(" \n") || body.contains("\n ");
     let mut text = String::with_capacity(answer.len());
@@ -312,6 +318,35 @@ pub fn accept(source: &str, answer: &str) -> Option<String> {
     let start = source.len() - source.trim_start().len();
     let end = source.trim_end().len();
     Some(format!("{}{text}{}", &source[..start], &source[end..]))
+}
+
+/// Между абзацами модель иногда ставит один перенос вместо двух. Если самих
+/// абзацев столько же, переносов между ними должно быть как в оригинале.
+fn with_same_gaps(shown: &str, answer: &str) -> String {
+    let paragraphs = |text: &str| -> Vec<(String, usize)> {
+        let mut found: Vec<(String, usize)> = Vec::new();
+        for line in text.split(BREAK) {
+            match found.last_mut() {
+                Some((_, breaks)) if line.trim().is_empty() => *breaks += 1,
+                Some((_, breaks)) => {
+                    *breaks += 1;
+                    found.push((line.to_owned(), 0));
+                }
+                None => found.push((line.to_owned(), 0)),
+            }
+        }
+        found
+    };
+    let (wanted, given) = (paragraphs(shown), paragraphs(answer));
+    if wanted.len() != given.len() {
+        return answer.to_owned();
+    }
+    let mut text = String::with_capacity(answer.len());
+    for ((line, _), (_, breaks)) in given.iter().zip(&wanted) {
+        text.push_str(line);
+        text.extend(std::iter::repeat_n(BREAK, *breaks));
+    }
+    text
 }
 
 /// Пуст ли ответ целиком или там, где в оригинале был текст.
@@ -457,9 +492,34 @@ pub fn is_foreign(text: &str) -> bool {
     lower.contains(['¿', '¡', 'ñ', 'ß', 'ã', 'õ', 'ı', 'ł'])
 }
 
+/// Одна английская буква без слов: клавиша, кнопка геймпада или ранг. Модель
+/// переводит «X» как «И», и нужную кнопку уже не найти. «I…» это начало фразы.
+#[must_use]
+pub fn is_key(text: &str) -> bool {
+    let mut letters = text.chars().filter(|c| c.is_alphabetic());
+    let (Some(letter), None) = (letters.next(), letters.next()) else {
+        return false;
+    };
+    let is_speech = letter == 'I' && text.contains(['.', '…', '!', '?', ',', '-', '—']);
+    letter.is_ascii() && !is_speech
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gaps_between_paragraphs_are_kept() {
+        let source = "First day.\n\nSecond day.\nEnd.";
+        let kept = "Первый день.\n\nВторой день.\nКонец.";
+        for answer in [
+            "Первый день.⏎Второй день.⏎Конец.",
+            "Первый день.⏎ ⏎Второй день.⏎⏎Конец.",
+        ] {
+            assert_eq!(accept(source, answer).as_deref(), Some(kept));
+        }
+        assert_eq!(accept(source, "Первый день.⏎Второй день. Конец."), None);
+    }
 
     #[test]
     fn hidden_numbers_are_shown_as_numbers_and_come_back() {
@@ -620,5 +680,15 @@ mod tests {
         assert!(is_foreign("Español"));
         assert!(is_foreign("¡Juega!"));
         assert!(!is_foreign("Café in Paris"));
+    }
+
+    #[test]
+    fn buttons_are_told_from_words() {
+        for key in ["X", "B", "[Y]", "x2", "A+", "I"] {
+            assert!(is_key(key), "{key}");
+        }
+        for text in ["I...", "I?", "OK", "Up", "12", "", "Я", "X button"] {
+            assert!(!is_key(text), "{text}");
+        }
     }
 }

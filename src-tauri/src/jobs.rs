@@ -3,6 +3,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
@@ -60,6 +61,17 @@ pub struct Jobs {
     pub models: Models,
     slot: ModelSlot,
     current: Mutex<Option<Current>>,
+    /// Возвращается оригинал. Меняется, только пока закрыто `current`.
+    restoring: AtomicBool,
+}
+
+/// Пока это есть, новая задача не начнётся: файлы игры уже меняются.
+pub struct Restoring(Arc<Jobs>);
+
+impl Drop for Restoring {
+    fn drop(&mut self) {
+        self.0.restoring.store(false, Ordering::Relaxed);
+    }
 }
 
 struct Current {
@@ -92,6 +104,7 @@ impl Jobs {
             models: Models::new(data_dir),
             slot: ModelSlot::default(),
             current: Mutex::default(),
+            restoring: AtomicBool::new(false),
         }
     }
 
@@ -121,6 +134,9 @@ impl Jobs {
         {
             return None;
         }
+        if self.restoring.load(Ordering::Relaxed) {
+            return None;
+        }
         let cancel = CancelToken::default();
         *current = Some(Current {
             job: Job {
@@ -131,6 +147,16 @@ impl Jobs {
             cancel: cancel.clone(),
         });
         Some(cancel)
+    }
+
+    /// Занимает место для возврата оригинала. `None`, если идёт задача или
+    /// другой возврат.
+    pub fn begin_restoring(self: &Arc<Self>) -> Option<Restoring> {
+        let current = self.current();
+        let is_running = (current.as_ref())
+            .is_some_and(|current| matches!(current.job.status, JobStatus::Running { .. }));
+        let is_free = !is_running && !self.restoring.swap(true, Ordering::Relaxed);
+        is_free.then(|| Restoring(Arc::clone(self)))
     }
 
     pub fn cancel(&self) {
@@ -334,6 +360,19 @@ mod tests {
         let last = jobs.last().expect("итог сохранён");
         assert_eq!(last.task, Task::Retranslate);
         assert!(matches!(last.status, JobStatus::Failed { .. }), "{last:?}");
+    }
+
+    #[test]
+    fn game_is_not_translated_while_the_original_returns() {
+        let dir = tempfile::tempdir().expect("временная папка");
+        let jobs = Arc::new(Jobs::new(dir.path()));
+        let game = GameId::random();
+        let restoring = jobs.begin_restoring().expect("место свободно");
+        assert!(jobs.begin(game, Task::Install).is_none());
+        assert!(jobs.begin_restoring().is_none());
+        drop(restoring);
+        assert!(jobs.begin(game, Task::Install).is_some());
+        assert!(jobs.begin_restoring().is_none());
     }
 
     #[test]

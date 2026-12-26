@@ -414,6 +414,36 @@ fn game_is_found_inside_the_chosen_folder() {
 }
 
 #[test]
+fn game_behind_its_launcher_is_found() {
+    let dir = tempfile::tempdir().expect("временная папка");
+    let root = dir.path();
+    write(root, "Quest Launcher.exe", &exe(0x014C));
+    write(
+        root,
+        "Quest Launcher_Data/globalgamemanagers",
+        b"\0\0\x002021.3.4f1\0\0",
+    );
+    write(
+        root,
+        "Quest Launcher_Data/Managed/Assembly-CSharp.dll",
+        b"code",
+    );
+    let launcher = root.join("Quest Launcher.exe");
+    // Самой игры нет: переводить можно только то, что есть.
+    let alone = scanner().scan(root).expect("папка проверяется");
+    assert_eq!(alone.exe_path, launcher);
+
+    let inner = root.join("GameBin");
+    unity_game(&inner, &[]);
+    for chosen in [root, &launcher, &inner, &inner.join("Quest.exe")] {
+        let report = scanner().scan(chosen).expect("папка проверяется");
+        assert_eq!(report.exe_path, inner.join("Quest.exe"), "{chosen:?}");
+        assert_eq!(report.install_path, inner);
+        assert_eq!(report.title, "The Quest");
+    }
+}
+
+#[test]
 fn engine_is_known_when_the_program_deep_inside_is_chosen() {
     for (exe, signs, engine) in [
         (

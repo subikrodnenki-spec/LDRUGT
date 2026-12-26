@@ -4,6 +4,7 @@
 //! JSON, XML и CSV можно не только прочитать, но и собрать с переводом. Бандлы
 //! Unity только читаются: UGT их не переписывает.
 
+pub mod dotnet;
 pub mod loose;
 pub mod unity;
 

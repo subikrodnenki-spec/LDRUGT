@@ -16,6 +16,9 @@ namespace Ugt
         private static readonly Dictionary<string, object> Methods = new Dictionary<string, object>();
         private static MethodInfo ask;
         private static bool looked;
+        // Чьи строки испорчены измерением в этом кадре.
+        private static readonly List<object> Spoiled = new List<object>();
+        private static int frame = -1;
 
         public static string Of(object text)
         {
@@ -42,6 +45,20 @@ namespace Ugt
             return Measure(text, words, isMesh, "GetPreferredHeight", width);
         }
 
+        /// После измерения надпись помнит строки чужого текста. Судить по ним
+        /// можно только в следующем кадре, когда она разложится заново.
+        public static bool IsSpoiled(object text)
+        {
+            return frame == Time.frameCount && Spoiled.Contains(text);
+        }
+
+        private static void Spoil(object text)
+        {
+            if (frame != Time.frameCount) Spoiled.Clear();
+            frame = Time.frameCount;
+            if (!Spoiled.Contains(text)) Spoiled.Add(text);
+        }
+
         private static float Measure(object text, string words, bool isMesh, string what, float width)
         {
             if (string.IsNullOrEmpty(words)) return 0;
@@ -54,6 +71,7 @@ namespace Ugt
                 // Измерение портит уже разложенный текст: его нужно разложить заново.
                 var again = Method(text.GetType(), "SetAllDirty");
                 if (again != null) again.Invoke(text, null);
+                Spoil(text);
                 return width > 0 ? size.y : size.x;
             }
             var generator = Members.Get(text, "cachedTextGeneratorForLayout");

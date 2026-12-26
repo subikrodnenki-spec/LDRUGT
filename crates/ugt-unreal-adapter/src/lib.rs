@@ -10,6 +10,7 @@ mod locres;
 mod loose;
 mod pak;
 mod properties;
+mod talk;
 #[cfg(test)]
 mod tests;
 
@@ -143,6 +144,10 @@ impl TextAdapter for UnrealAdapter {
     fn scene<'a>(&self, string: &'a SourceString) -> &'a str {
         let key = &string.id.key;
         key.split_once(':').map_or(key, |(file, _)| file)
+    }
+
+    fn speaker<'a>(&self, string: &'a SourceString) -> Option<&'a str> {
+        string.context.as_deref()
     }
 
     fn extract(

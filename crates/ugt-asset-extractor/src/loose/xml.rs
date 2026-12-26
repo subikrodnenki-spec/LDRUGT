@@ -100,6 +100,7 @@ impl Walk<'_> {
             },
             language,
             is_text,
+            column: None,
         });
     }
 }

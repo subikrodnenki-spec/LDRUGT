@@ -281,10 +281,7 @@ impl World {
 
     /// То, что мод создаёт сам, пока идёт игра.
     fn play(&self) {
-        self.write(
-            CONFIG,
-            "[Service]\nEndpoint=CustomTranslate\n; переписано модом",
-        );
+        self.write(CONFIG, "[Service]\nEndpoint=LDRUGT\n; переписано модом");
         self.write(CACHE, "Start=Старт");
         self.write("BepInEx/config/BepInEx.cfg", "; переписано модом");
         self.write(
@@ -350,6 +347,23 @@ fn ask(server: &Server, path: &str) -> (u16, String) {
     (code.expect("в ответе есть код"), body.to_owned())
 }
 
+/// Присылает строки вместе, как `mod/server/UgtServer.cs`.
+fn ask_together(server: &Server, game: GameId, texts: &[&str]) -> Vec<String> {
+    let port = server.port().expect("у сервера есть порт");
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("сервер отвечает");
+    let body = texts.join("\u{1e}");
+    write!(
+        stream,
+        "POST /translate/{game} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .expect("вопрос отправляется");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).expect("ответ читается");
+    let (_, body) = answer.split_once("\r\n\r\n").expect("в ответе есть текст");
+    body.split('\u{1e}').map(str::to_owned).collect()
+}
+
 #[test]
 fn mod_is_installed_played_with_and_removed_without_a_trace() {
     let world = World::new();
@@ -370,19 +384,19 @@ fn mod_is_installed_played_with_and_removed_without_a_trace() {
     assert!(
         installed
             .keys()
-            .any(|path| path.ends_with("CustomTranslate.dll"))
+            .any(|path| path.ends_with("Translators/UgtServer.dll"))
     );
     assert!(
         !installed
             .keys()
-            .any(|path| path.contains("Google") || path.contains("FullNET"))
+            .any(|path| path.contains("Google") || path.contains("CustomTranslate"))
     );
     let config = fs::read_to_string(world.root().join(CONFIG)).expect("настройки читаются");
     assert!(config.contains(&format!(
         "Url=http://127.0.0.1:47823/translate/{}",
         world.game
     )));
-    assert!(config.contains("Endpoint=CustomTranslate\nFallbackEndpoint=\n"));
+    assert!(config.contains("Endpoint=LDRUGT\nFallbackEndpoint=\n"));
     assert!(config.contains("\nFallbackFontTextMeshPro=Tahoma\n"));
 
     world.play();
@@ -503,6 +517,36 @@ fn mods_of_the_user_survive_installation_and_removal() {
             .keys()
             .any(|path| path.contains("XUnity") || path == CONFIG || path.contains("UGT"))
     );
+}
+
+/// После обновления перевода UGT помнит, что загрузчик поставил он сам.
+#[test]
+fn own_loader_is_removed_even_after_an_update_next_to_another_mod() {
+    let world = World::new();
+    let original = snapshot(&world.root());
+    world.install().expect("мод ставится");
+    world.play();
+    world.write("BepInEx/plugins/Other.dll", "чужой мод");
+    world.write("BepInEx/config/other.cfg", "чужие настройки");
+    world.write("BepInEx/config/BepInEx.cfg", "настроено пользователем");
+    world.install().expect("перевод обновляется");
+    let now = snapshot(&world.root());
+    for path in [
+        "winhttp.dll",
+        "BepInEx/core/BepInEx.dll",
+        "BepInEx/plugins/Other.dll",
+        "BepInEx/config/other.cfg",
+        TEXT_ADDON,
+    ] {
+        assert!(now.contains_key(path), "{path}");
+    }
+    let settings = fs::read_to_string(world.root().join("BepInEx/config/BepInEx.cfg"));
+    assert_eq!(settings.expect("файл на месте"), "настроено пользователем");
+
+    fs::remove_file(world.root().join("BepInEx/plugins/Other.dll")).expect("файл удаляется");
+    let restored = world.localizer().uninstall(world.game).expect("убран");
+    assert!(!restored.kept_loader && restored.left_alone.is_empty());
+    assert_eq!(snapshot(&world.root()), original);
 }
 
 #[test]
@@ -626,6 +670,28 @@ fn server_translates_remembers_and_answers_only_known_games() {
     let stranger = format!("/translate/{}?from=en&to=ru&text=Start", GameId::random());
     assert_eq!(ask(&server, &stranger).0, 503);
     assert_eq!(ask(&server, "/").0, 404);
+}
+
+#[test]
+fn lines_sent_together_are_answered_in_order_and_remembered() {
+    let world = World::new();
+    let model = Arc::new(Model::default());
+    let server = world.server(&model);
+    let texts = ["Start now", "100%", "Day ZMCZ\nof ZMDZ", "Start now"];
+    assert_eq!(ask_together(&server, world.game, &texts), ["-"; 4]);
+    world.install().expect("мод ставится");
+
+    let answers = ask_together(&server, world.game, &texts);
+    assert_eq!(answers.len(), 4);
+    assert_eq!(answers[0], "+Перевод");
+    assert_eq!(answers[1], "+100%");
+    assert!(answers[2].contains("ZMCZ") && answers[2].contains("ZMDZ"));
+    assert_eq!(answers[3], answers[0]);
+    let asked = model.asked.load(Ordering::Relaxed);
+
+    assert_eq!(ask_together(&server, world.game, &texts), answers);
+    assert_eq!(model.asked.load(Ordering::Relaxed), asked);
+    assert_eq!(ask_together(&server, GameId::random(), &["Start"]), ["-"]);
 }
 
 #[test]
@@ -897,14 +963,87 @@ impl LineProvider for Clever {
     }
 }
 
-struct CleverLoader(Arc<Clever>);
+struct CleverLoader<T>(Arc<T>);
 
-impl LoadProvider for CleverLoader {
+impl<T: TranslationProvider + 'static> LoadProvider for CleverLoader<T> {
     fn load(&self) -> Result<Arc<dyn TranslationProvider>, String> {
         Ok(Arc::clone(&self.0) as _)
     }
 
     fn unload(&self) {}
+}
+
+/// Справляется только с короткими строками и запоминает, о чём спрашивали.
+#[derive(Default)]
+struct Weak(Mutex<Vec<String>>);
+
+impl TranslationProvider for Weak {
+    fn version(&self) -> &str {
+        "слабая 1"
+    }
+
+    fn translate(&self, phrases: &[String]) -> Result<Vec<String>, TranslationError> {
+        Ok(vec![String::new(); phrases.len()])
+    }
+
+    fn lines(&self) -> Option<&dyn LineProvider> {
+        Some(self)
+    }
+}
+
+impl LineProvider for Weak {
+    fn translate_lines(
+        &self,
+        request: &LineRequest,
+        _: &AtomicBool,
+    ) -> Result<Vec<String>, TranslationError> {
+        let mut asked = self.0.lock().expect("никто не паниковал");
+        asked.extend_from_slice(&request.lines);
+        let answer = |line: &String| match line.as_str() {
+            "Give status:" => "Даёт эффект:",
+            "Food regen" => "Восстановление от еды",
+            "Good apple" => "Хорошее яблоко",
+            _ => "",
+        };
+        Ok(request
+            .lines
+            .iter()
+            .map(|line| answer(line).to_owned())
+            .collect())
+    }
+}
+
+/// Мод запоминает ответ навсегда, поэтому английский ему отдаётся только в
+/// крайнем случае. А то, что игрок печатает сам, не переводится совсем.
+#[test]
+fn a_failed_card_is_translated_line_by_line_and_typing_is_left_alone() {
+    let world = World::new();
+    world.install().expect("мод ставится");
+    let model = Arc::new(Weak::default());
+    let translator = LiveTranslator::new(
+        Arc::clone(&world.database) as _,
+        Arc::new(CleverLoader(Arc::clone(&model))),
+    );
+    let answers = translator
+        .translate_all(
+            world.game,
+            &[
+                "Give status:\nFood regen",
+                "Good apple",
+                "Bobby<color=#ZMCZff>|</color>",
+            ],
+        )
+        .expect("строки переводятся");
+    assert_eq!(
+        answers,
+        [
+            "Даёт эффект:\nВосстановление от еды",
+            "Хорошее яблоко",
+            "Bobby<color=#ZMCZff>|</color>"
+        ]
+    );
+    let asked = model.0.lock().expect("никто не паниковал");
+    assert!(!asked.iter().any(|line| line.contains("Bobby")));
 }
 
 #[test]

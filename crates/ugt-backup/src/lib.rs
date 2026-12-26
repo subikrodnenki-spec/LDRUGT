@@ -34,6 +34,11 @@ pub enum BackupError {
     DamagedCopy(String),
     #[error("игра сейчас запущена. Закройте её и попробуйте ещё раз")]
     GameRunning,
+    #[error(
+        "в папку игры «{}» нельзя ничего записать: {source}. Проверьте права на неё \
+         или перенесите игру в другую папку", path.display()
+    )]
+    ReadOnly { path: PathBuf, source: io::Error },
     #[error("не удалось описать резервную копию: {0}")]
     Manifest(#[from] serde_json::Error),
 }
@@ -211,6 +216,18 @@ pub fn is_intact(root: &Path, backup: &Backup) -> Result<bool, BackupError> {
     Ok(true)
 }
 
+/// Не осталось ни одного файла перевода: созданные удалены, а на месте
+/// изменённых лежат оригиналы или ничего.
+pub fn is_undone(root: &Path, backup: &Backup) -> Result<bool, BackupError> {
+    for file in &backup.files {
+        let current = hash_if_exists(&inside(root, &file.relative_path)?)?;
+        if current.is_some() && current != file.original_sha256 {
+            return Ok(false);
+        }
+    }
+    Ok(!backup.files.is_empty())
+}
+
 /// Windows не даёт открыть на запись exe запущенной программы.
 pub fn ensure_not_running(exe: &Path) -> Result<(), BackupError> {
     const SHARING_VIOLATION: i32 = 32;
@@ -221,6 +238,18 @@ pub fn ensure_not_running(exe: &Path) -> Result<(), BackupError> {
         // Другие причины, например запрет на запись, покажет сама установка.
         _ => Ok(()),
     }
+}
+
+/// Можно ли менять папку игры. Узнать это нужно до перевода: он идёт минутами,
+/// а файлы игры меняются в самом конце.
+pub fn ensure_writable(root: &Path) -> Result<(), BackupError> {
+    let probe = root.join(".ldrugt-check");
+    File::create(&probe)
+        .and_then(|_| fs::remove_file(&probe))
+        .map_err(|source| BackupError::ReadOnly {
+            path: root.to_path_buf(),
+            source,
+        })
 }
 
 /// Оригинальные файлы игры, в которой уже стоит перевод.
@@ -321,12 +350,35 @@ fn replace(path: &Path, bytes: &[u8], time: Option<SystemTime>) -> Result<(), Ba
             }
             file.sync_all()
         })
-        .and_then(|()| fs::rename(&temporary, path));
+        .and_then(|()| {
+            // Заменить файл «только для чтения» Windows не даёт. Новому файлу
+            // эта отметка возвращается.
+            let was_read_only = mark_read_only(path, false)?;
+            let renamed = fs::rename(&temporary, path);
+            if was_read_only {
+                mark_read_only(path, true)?;
+            }
+            renamed
+        });
     written.map_err(|error| {
         // Временный файл мог и не появиться, это не важно.
         let _ = fs::remove_file(&temporary);
         io_error("записать", path)(error)
     })
+}
+
+/// Ставит или снимает отметку «только для чтения» и говорит, изменилась ли она.
+fn mark_read_only(path: &Path, read_only: bool) -> io::Result<bool> {
+    let mut permissions = match fs::metadata(path) {
+        Ok(metadata) => metadata.permissions(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    if permissions.readonly() == read_only {
+        return Ok(false);
+    }
+    permissions.set_readonly(read_only);
+    fs::set_permissions(path, permissions).map(|()| true)
 }
 
 fn hash(bytes: &[u8]) -> String {

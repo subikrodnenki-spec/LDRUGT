@@ -54,6 +54,37 @@ impl Summary {
     }
 }
 
+/// Сколько раз подряд упавшую модель можно запустить заново.
+const RESTARTS: usize = 3;
+/// Столько новых строк значит, что работа идёт и попытки считаются сначала:
+/// большая игра переводится часами, и за это время модели могут помешать не раз.
+const GOOD_PROGRESS: usize = 300;
+
+/// Считает, сколько раз ещё можно запустить упавшую модель.
+pub(crate) struct Restarts {
+    left: usize,
+    ready: usize,
+}
+
+impl Restarts {
+    pub(crate) const fn new(ready: usize) -> Self {
+        Self {
+            left: RESTARTS,
+            ready,
+        }
+    }
+
+    /// Можно ли попробовать ещё раз, если готово `ready` строк.
+    pub(crate) const fn is_allowed(&mut self, ready: usize) -> bool {
+        if ready >= self.ready + GOOD_PROGRESS {
+            *self = Self::new(ready);
+        }
+        let is_allowed = self.left > 0;
+        self.left = self.left.saturating_sub(1);
+        is_allowed
+    }
+}
+
 /// Следит за порядком шагов, отменой и временем.
 pub struct Tracker<'a> {
     cancel: CancelToken,
@@ -141,5 +172,24 @@ impl<'a> Tracker<'a> {
             total,
             seconds_left,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn falls_are_forgiven_while_the_work_goes_on() {
+        let mut restarts = Restarts::new(0);
+        for part in 1..=10 {
+            assert!(restarts.is_allowed(part * GOOD_PROGRESS), "{part}");
+        }
+        let stuck = 10 * GOOD_PROGRESS + 1;
+        assert!((1..RESTARTS).all(|_| restarts.is_allowed(stuck)));
+        assert!(
+            !restarts.is_allowed(stuck),
+            "на одном месте она падает всегда"
+        );
     }
 }

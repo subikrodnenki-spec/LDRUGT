@@ -229,7 +229,7 @@ test("строки, которых нет в чужом переводе, мож
         ownCover: false,
         untranslated: 2,
       }),
-      get_game_update: () => ({ updated: false, blocked: null }),
+      get_game_update: () => ({ updated: false, blocked: null, lost: null }),
       start_localization: start,
     },
     installed,

@@ -54,6 +54,11 @@ namespace UnityEngine
         public int GetInstanceID() { return 0; }
         public static Il2CppReferenceArray<Object> FindObjectsOfType(Il2CppSystem.Type type) { return null; }
     }
+    public sealed class Resources : Il2CppSystem.Object
+    {
+        public Resources(IntPtr pointer) : base(pointer) { }
+        public static Il2CppReferenceArray<Object> FindObjectsOfTypeAll(Il2CppSystem.Type type) { return null; }
+    }
     public class Component : Object
     {
         public Component(IntPtr pointer) : base(pointer) { }
@@ -74,7 +79,7 @@ namespace UnityEngine
     public struct Rect { public float width { get; set; } public float height { get; set; } }
     public class Behaviour : Component { public Behaviour(IntPtr pointer) : base(pointer) { } }
     public class MonoBehaviour : Behaviour { public MonoBehaviour(IntPtr pointer) : base(pointer) { } }
-    public static class Time { public static float unscaledTime { get { return 0; } } }
+    public static class Time { public static int frameCount { get { return 0; } } public static float unscaledTime { get { return 0; } } }
 }
 #elif CORE
 using System;
