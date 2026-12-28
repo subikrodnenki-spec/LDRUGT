@@ -44,3 +44,7 @@ pub fn translator(game: GameId) -> String {
 
 /// Без этого вместе с игрой открывалось бы чёрное окно консоли.
 pub const LOADER: &str = "[Logging.Console]\nEnabled = false\n";
+
+/// С пустым адресом `BepInEx` не ходит за библиотеками Unity в интернет, а
+/// обходится без них. Иначе без связи с его сайтом не запустился бы и мод.
+pub const NO_LIBRARIES: &str = "\n[IL2CPP]\nUnityBaseLibrariesSource = \n";

@@ -355,7 +355,7 @@ const STEPS: Partial<Record<JobState, string>> = {
 
 const MOD_STEPS: Partial<Record<JobState, string>> = {
   ...STEPS,
-  building: "Скачиваю мод",
+  building: "Собираю мод",
   backing_up: "Готовлю папку игры",
   installing: "Ставлю мод",
 };
@@ -372,9 +372,13 @@ interface RunningProps {
 function Running({ title, usesMod, progress, onCancel, onEnough, children }: RunningProps) {
   const [cancelling, setCancelling] = useState(false);
   const [enough, setEnough] = useState(false);
-  const step = (progress && (usesMod ? MOD_STEPS : STEPS)[progress.state]) ?? "Начинаю";
   const counted = progress !== null && progress.total > 0;
-  const downloading = usesMod && progress?.state === "building";
+  // Мод скачивается до перевода, на шаге, где читается текст игры.
+  const downloading =
+    usesMod && counted && (progress.state === "extracting" || progress.state === "building");
+  const step = downloading
+    ? "Скачиваю мод"
+    : ((progress && (usesMod ? MOD_STEPS : STEPS)[progress.state]) ?? "Начинаю");
   const canStopWaiting = usesMod && progress?.state === "translating" && progress.done > 0;
   return (
     <section className="localization" aria-label="Перевод">

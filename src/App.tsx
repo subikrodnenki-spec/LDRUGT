@@ -9,6 +9,7 @@ import { LibraryPage } from "./LibraryPage";
 import { MemoryPage } from "./MemoryPage";
 import { ModelsPage } from "./ModelsPage";
 import { ScanPage } from "./ScanPage";
+import { AnswerNotice } from "./components/AnswerNotice";
 import { Icon } from "./components/Icon";
 import { StatusBar } from "./components/StatusBar";
 import { TitleBar } from "./components/TitleBar";
@@ -102,6 +103,7 @@ export function App() {
         </nav>
       </header>
       <UpdateNotice />
+      <AnswerNotice />
       <VisitView key={current.id} visit={current}>
         {screen.name === "home" && (
           <HomePage onPick={scan} onOpen={openGame} onModels={openModels} />

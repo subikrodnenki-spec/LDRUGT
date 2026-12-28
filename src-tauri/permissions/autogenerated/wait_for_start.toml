@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wait-for-start"
+description = "Enables the wait_for_start command without any pre-configured scope."
+commands.allow = ["wait_for_start"]
+
+[[permission]]
+identifier = "deny-wait-for-start"
+description = "Denies the wait_for_start command without any pre-configured scope."
+commands.deny = ["wait_for_start"]

@@ -1,9 +1,10 @@
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use ugt_catalog::Catalog;
-use ugt_database::Database;
+use ugt_database::{Database, DatabaseError};
 use ugt_game_scanner::{KnownEngines, Scanner};
 use ugt_gamemaker_adapter::GameMakerAdapter;
 use ugt_godot_adapter::GodotAdapter;
@@ -26,6 +27,10 @@ const CATALOG_VARIABLE: &str = "UGT_CATALOG";
 /// Другой адрес обновлений: тоже для проверок. Подпись при этом нужна настоящая.
 const UPDATES_VARIABLE: &str = "UGT_UPDATES";
 
+/// Проверка базы читает её с диска целиком. Пусть сначала откроется главная
+/// страница с обложками.
+const CHECK_DELAY: Duration = Duration::from_secs(10);
+
 /// То, что приложение подготовило при запуске.
 ///
 /// Сбой базы или журнала не закрывает приложение: причина сохраняется здесь
@@ -35,6 +40,7 @@ pub struct AppState {
     pub logs_dir: PathBuf,
     pub logging: Result<(), String>,
     pub database: Result<Arc<Database>, String>,
+    pub check: Arc<DatabaseCheck>,
     pub scanner: Arc<Scanner>,
     pub jobs: Arc<Jobs>,
     pub catalog: Catalog,
@@ -44,6 +50,48 @@ pub struct AppState {
     pub updater: Updater,
     /// Перевод во время игры для игр с модом.
     pub live: Result<Live, String>,
+}
+
+/// Проверка всего файла базы: одна за запуск, в фоне.
+pub struct DatabaseCheck {
+    path: PathBuf,
+    damage: OnceLock<Option<String>>,
+}
+
+impl DatabaseCheck {
+    const fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            damage: OnceLock::new(),
+        }
+    }
+
+    /// Что повреждено; `None`, если всё в порядке. Первый вызов сначала ждёт
+    /// `delay`, остальные ждут его ответ.
+    pub fn run(&self, delay: Duration) -> Option<String> {
+        let check = || {
+            std::thread::sleep(delay);
+            match Database::check(&self.path) {
+                Ok(()) => {
+                    tracing::info!("база данных проверена, повреждений нет");
+                    None
+                }
+                Err(error @ DatabaseError::Corrupted(_)) => {
+                    tracing::error!(%error, "база данных повреждена");
+                    Some(error.to_string())
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "база данных не проверена");
+                    None
+                }
+            }
+        };
+        self.damage.get_or_init(check).clone()
+    }
+
+    pub fn run_later(&self) -> Option<String> {
+        self.run(CHECK_DELAY)
+    }
 }
 
 pub struct Live {
@@ -80,12 +128,11 @@ impl AppState {
     ) -> Self {
         let logs_dir = data_dir.join("logs");
         let logging = init_logging(&logs_dir).map_err(|error| error.to_string());
-        let database = Database::open(&data_dir.join("ugt.db"))
-            .map(Arc::new)
-            .map_err(|error| {
-                tracing::error!(%error, "база данных не открылась");
-                error.to_string()
-            });
+        let path = data_dir.join("ugt.db");
+        let database = Database::open(&path).map(Arc::new).map_err(|error| {
+            tracing::error!(%error, "база данных не открылась");
+            error.to_string()
+        });
         let jobs = Arc::new(Jobs::new(data_dir));
         if let Ok(database) = &database {
             match database.flag(PREFER_FAST) {
@@ -102,6 +149,7 @@ impl AppState {
             logs_dir,
             logging,
             database,
+            check: Arc::new(DatabaseCheck::new(path)),
             scanner: Arc::new(Scanner::new(vec![
                 Box::new(RpgMakerAdapter),
                 Box::new(RenpyAdapter),

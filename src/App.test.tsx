@@ -170,6 +170,17 @@ test("показывает причину, если база не открыла
   expect(screen.queryByText("Работает")).toBeNull();
 });
 
+test("показывает повреждение базы, найденное после запуска", async () => {
+  mockCommands({
+    get_app_status: () => healthy,
+    get_database_damage: () => "файл ugt.db повреждён",
+  });
+  render(<App />);
+
+  const reason = await screen.findByText("Не работает: файл ugt.db повреждён");
+  expect(reason.closest("details")?.open).toBe(true);
+});
+
 test("сообщает, если папка журнала не открылась", async () => {
   mockCommands({
     get_app_status: () => healthy,
@@ -459,11 +470,12 @@ const plan: PluginPlan = {
       purpose: "запускает моды",
       license: "LGPL-2.1",
       url: "https://example.org/a.zip",
+      mirror: null,
       sha256: "ab12",
       sizeBytes: 40_460_870,
     },
   ],
-  downloadsOnFirstRun: true,
+  unityLibraries: true,
   textAddon: "fit_and_fonts",
 };
 
@@ -488,7 +500,7 @@ test("мод ставится только после согласия, и ви�
   fireEvent.click(await screen.findByText("Подземелье"));
   expect(await screen.findByText(/40,5 МБ: запускает моды/)).toBeTruthy();
   expect(screen.getByText("https://example.org/a.zip")).toBeTruthy();
-  expect(screen.getByText(/один раз понадобится интернет/)).toBeTruthy();
+  expect(screen.getByText(/мод обойдётся без них/)).toBeTruthy();
   expect(screen.getByText(/помещался в кнопки и облачка/)).toBeTruthy();
   const button = screen.getByRole<HTMLButtonElement>("button", { name: "Русифицировать" });
   expect(button.disabled).toBe(true);
@@ -500,7 +512,7 @@ test("мод ставится только после согласия, и ви�
 
   await sendJob({
     kind: "running",
-    progress: { state: "building", done: 20_000_000, total: 40_460_870, secondsLeft: null },
+    progress: { state: "extracting", done: 20_000_000, total: 40_460_870, secondsLeft: null },
   });
   expect(screen.getByText("Скачиваю мод…")).toBeTruthy();
   expect(screen.getByText("20 из 40,5 МБ")).toBeTruthy();

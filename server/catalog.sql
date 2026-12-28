@@ -93,6 +93,18 @@ create table if not exists public.catalog_reports (
 create index if not exists catalog_reports_by_time on public.catalog_reports (created_at desc);
 create index if not exists catalog_reports_by_entry on public.catalog_reports (catalog_id);
 
+-- Ответ на жалобу. reporter_hash: отпечаток тайного ключа того, кто пожаловался,
+-- по нему его программа находит ответ. Хозяину каталога он не показывается.
+-- closed: хозяин убрал жалобу, но ответ на неё ещё не прочитан.
+alter table public.catalog_reports
+    add column if not exists reporter_hash bytea,
+    add column if not exists answer text check (char_length(answer) between 1 and 1000),
+    add column if not exists answered_at timestamptz,
+    add column if not exists seen_at timestamptz,
+    add column if not exists closed boolean not null default false;
+create index if not exists catalog_reports_by_reporter
+    on public.catalog_reports (reporter_hash) where answer is not null;
+
 create table if not exists public.catalog_report_pictures (
     report_id uuid not null references public.catalog_reports (id) on delete cascade,
     number    smallint not null check (number between 0 and 2),
@@ -258,7 +270,7 @@ begin
             ), '[]'::json),
             'reports', case when exists (
                 select from public.catalog_owners where author_hash = me
-            ) then (select count(*) from public.catalog_reports) end
+            ) then (select count(*) from public.catalog_reports where answer is null) end
         )
     );
 end $$;
@@ -416,16 +428,17 @@ begin
     end if;
     perform public.catalog_visit('report', 10, 300);
     -- Старые жалобы удаляются сами: скриншоты занимают много места.
-    delete from public.catalog_reports where created_at < now() - interval '90 days';
+    delete from public.catalog_reports
+    where greatest(created_at, answered_at) < now() - interval '90 days';
     if (select coalesce(sum(size_bytes), 0) from public.catalog_reports) > 60000000 then
         raise exception 'full';
     end if;
 
     insert into public.catalog_reports (
-        title, message, engine, engine_version, steam_id, fingerprint, translation,
-        catalog_id, ugt_version
+        reporter_hash, title, message, engine, engine_version, steam_id, fingerprint,
+        translation, catalog_id, ugt_version
     ) values (
-        p_title, p_message, p_engine, p_engine_version, p_steam_id, p_fingerprint, p_translation,
+        public.catalog_hash(p_key), p_title, p_message, p_engine, p_engine_version, p_steam_id, p_fingerprint, p_translation,
         -- Перевод могли уже убрать.
         (select id from public.catalog where id = p_catalog_id), p_ugt_version
     ) returning id into report;
@@ -444,14 +457,67 @@ begin
     return json_build_object('id', report);
 end $$;
 
+-- Ответы на жалобы этого игрока, которые он ещё не прочитал.
+create or replace function public.catalog_answers(p_key text) returns json
+language plpgsql stable security definer set search_path = '' as $$
+begin
+    perform public.catalog_check_key(p_key);
+    return coalesce((
+        select json_agg(json_build_object(
+            'id', report.id, 'title', report.title, 'message', report.message,
+            'answer', report.answer, 'answeredAt', report.answered_at
+        ) order by report.answered_at, report.id)
+        from public.catalog_reports as report
+        where report.reporter_hash = public.catalog_hash(p_key)
+            and report.answer is not null and report.seen_at is null
+    ), '[]'::json);
+end $$;
+
+-- Игрок прочитал ответ. p_answered_at: какой именно, его могли успеть изменить.
+create or replace function public.catalog_answer_seen(
+    p_key text, p_id uuid, p_answered_at timestamptz
+) returns json
+language plpgsql security definer set search_path = '' as $$
+begin
+    perform public.catalog_check_key(p_key);
+    update public.catalog_reports set seen_at = now()
+    where id = p_id and reporter_hash = public.catalog_hash(p_key)
+        and answered_at = p_answered_at;
+    -- Хозяин её уже убрал, а теперь и ответ больше не нужен.
+    delete from public.catalog_reports
+    where id = p_id and reporter_hash = public.catalog_hash(p_key)
+        and closed and seen_at is not null;
+    return json_build_object('id', p_id);
+end $$;
+
 -- Дальше функции только для хозяина каталога.
 
+-- Отвечает на жалобу или меняет ответ: тогда игрок увидит его снова.
+create or replace function public.catalog_inbox_answer(p_key text, p_id uuid, p_answer text)
+returns json
+language plpgsql security definer set search_path = '' as $$
+begin
+    perform public.catalog_check_owner(p_key);
+    if coalesce(char_length(p_answer), 0) not between 1 and 1000
+        or public.catalog_has_unseen(p_answer) then
+        raise exception 'bad_request';
+    end if;
+    update public.catalog_reports
+    set answer = p_answer, answered_at = now(), seen_at = null
+    where id = p_id and reporter_hash is not null and not closed;
+    if not found then
+        raise exception 'not_found';
+    end if;
+    return json_build_object('id', p_id);
+end $$;
+
+-- Жалобы: сначала те, на которые ещё нет ответа.
 create or replace function public.catalog_inbox(p_key text, p_offset integer) returns json
 language plpgsql stable security definer set search_path = '' as $$
 begin
     perform public.catalog_check_owner(p_key);
     return json_build_object(
-        'total', (select count(*) from public.catalog_reports),
+        'total', (select count(*) from public.catalog_reports where not closed),
         'rows', coalesce((
             select json_agg(json_build_object(
                 'id', page.id, 'title', page.title, 'message', page.message,
@@ -462,10 +528,13 @@ begin
                 'entry', page.catalog_id,
                 'hidden', coalesce(entry.hidden, false),
                 'pictures', (select count(*) from public.catalog_report_pictures
-                    where report_id = page.id)
-            ) order by page.created_at desc, page.id)
+                    where report_id = page.id),
+                'canAnswer', page.reporter_hash is not null,
+                'answer', page.answer, 'seen', page.seen_at is not null
+            ) order by page.answer is not null, page.created_at desc, page.id)
             from (
-                select * from public.catalog_reports order by created_at desc, id
+                select * from public.catalog_reports where not closed
+                order by answer is not null, created_at desc, id
                 offset greatest(coalesce(p_offset, 0), 0) limit 20
             ) as page left join public.catalog as entry on entry.id = page.catalog_id
         ), '[]'::json)
@@ -488,12 +557,19 @@ begin
         'picture', translate(encode(found_picture, 'base64'), E'\n', ''));
 end $$;
 
--- Жалоба разобрана: удаляет её вместе с картинками.
+-- Жалоба разобрана: удаляет её вместе с картинками. Если игрок ещё не прочитал
+-- ответ, она только исчезает из списка.
 create or replace function public.catalog_inbox_close(p_key text, p_id uuid) returns json
 language plpgsql security definer set search_path = '' as $$
 begin
     perform public.catalog_check_owner(p_key);
-    delete from public.catalog_reports where id = p_id;
+    update public.catalog_reports set closed = true, size_bytes = 0
+    where id = p_id and answer is not null and seen_at is null;
+    if found then
+        delete from public.catalog_report_pictures where report_id = p_id;
+    else
+        delete from public.catalog_reports where id = p_id;
+    end if;
     return json_build_object('id', p_id);
 end $$;
 
@@ -530,7 +606,10 @@ grant execute on function
     public.catalog_remove(text, uuid),
     public.catalog_rate(text, uuid, integer),
     public.catalog_report(text, text, text, text, text, bigint, text, text, uuid, text, text[]),
+    public.catalog_answers(text),
+    public.catalog_answer_seen(text, uuid, timestamptz),
     public.catalog_inbox(text, integer),
+    public.catalog_inbox_answer(text, uuid, text),
     public.catalog_inbox_picture(text, uuid, integer),
     public.catalog_inbox_close(text, uuid),
     public.catalog_hide(text, uuid, boolean)

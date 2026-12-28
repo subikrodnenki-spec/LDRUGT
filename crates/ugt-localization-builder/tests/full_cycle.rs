@@ -80,6 +80,10 @@ impl PackageSource for NoInternet {
     ) -> Result<Vec<u8>, PluginError> {
         panic!("попытка скачать {}", package.name)
     }
+
+    fn unity_libraries(&self, version: &str) -> Option<Vec<u8>> {
+        panic!("попытка скачать библиотеки Unity {version}")
+    }
 }
 
 struct World {

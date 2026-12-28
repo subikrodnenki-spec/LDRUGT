@@ -8,7 +8,7 @@ use ugt_core::{
     Backup, DiskFiles, Installation, JobId, JobState, ScanReport, ScriptingBackend, Support,
 };
 use ugt_plugin_bridge::{
-    Package, PluginError, TextAddon, Workspace, assemble, ready_file, required,
+    Libraries, Package, PluginError, TextAddon, Workspace, assemble, ready_file, required,
 };
 use ugt_translation::Checker;
 
@@ -21,9 +21,9 @@ use crate::{BuildError, LoadModel, Localizer, Request, Subject};
 #[serde(rename_all = "camelCase")]
 pub struct PluginPlan {
     pub packages: Vec<Package>,
-    /// При первом запуске `BepInEx` сам скачает со своего сайта файлы для
-    /// версии Unity, на которой сделана игра.
-    pub downloads_on_first_run: bool,
+    /// Ещё нужны файлы с сайта `BepInEx` для версии Unity, на которой сделана
+    /// игра.
+    pub unity_libraries: bool,
     /// Что будет делать дополнение UGT, которое ставится вместе с модом.
     pub text_addon: Option<TextAddon>,
 }
@@ -36,8 +36,7 @@ impl PluginPlan {
         let (backend, workspace) = inspect(report)?;
         Ok(Self {
             packages: required(backend, workspace.architecture, workspace.loader_present),
-            downloads_on_first_run: backend == ScriptingBackend::Il2cpp
-                && !workspace.loader_present,
+            unity_libraries: backend == ScriptingBackend::Il2cpp && !workspace.loader_present,
             text_addon: workspace.text_addon,
         })
     }
@@ -94,6 +93,18 @@ impl Localizer<'_> {
         Ok(archives)
     }
 
+    /// `None`, если игре они не нужны или версия Unity неизвестна.
+    fn libraries(&self, report: &ScanReport) -> Option<Libraries> {
+        if report.scripting_backend != Some(ScriptingBackend::Il2cpp) {
+            return None;
+        }
+        let version = Libraries::version(report.engine_version.as_deref()?)?;
+        Some(Libraries {
+            archive: self.packages.unity_libraries(&version),
+            version,
+        })
+    }
+
     pub(crate) fn run_plugin(
         &self,
         request: &Request,
@@ -104,10 +115,16 @@ impl Localizer<'_> {
     ) -> Result<Summary, BuildError> {
         let game = request.game;
         let renewed = subject.installed.as_ref().filter(|_| subject.has_mod());
-        if renewed.is_none() {
-            // Если мод поставить нельзя, об этом лучше узнать до перевода.
-            PluginPlan::new(&subject.report)?;
+        // Если мод не ставится или не скачивается, об этом лучше узнать до
+        // перевода: он может идти часами.
+        self.enter(tracker, job, JobState::Extracting)?;
+        if let Some(installed) = renewed {
+            self.fetch_again(&subject.report, installed, tracker)?;
+        } else {
+            self.fetch(PluginPlan::new(&subject.report)?.packages, tracker)?;
         }
+        let libraries = self.libraries(&subject.report);
+        tracker.restart()?;
         let mut summary = Summary::default();
         let mut ready =
             self.translate_ahead(request, subject, job, load_model, tracker, &mut summary)?;
@@ -124,7 +141,7 @@ impl Localizer<'_> {
         let plan = PluginPlan::new(&subject.report)?;
         let (_, workspace) = inspect(&subject.report)?;
         let archives = self.fetch(plan.packages, tracker)?;
-        let mut files = assemble(game, workspace, &archives)?;
+        let mut files = assemble(game, workspace, &archives, libraries)?;
         if !ready.is_empty() {
             files.push(ready_file(&ready));
         }
@@ -183,7 +200,6 @@ impl Localizer<'_> {
         summary: &mut Summary,
     ) -> Result<Vec<(String, String)>, BuildError> {
         let report = &subject.report;
-        self.enter(tracker, job, JobState::Extracting)?;
         let files = DiskFiles {
             root: &report.install_path,
         };

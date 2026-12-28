@@ -427,6 +427,9 @@ test("жалобы видит только хозяин каталога", async
       entry: "c1",
       hidden: false,
       pictures: 2,
+      canAnswer: false,
+      answer: null,
+      seen: false,
     },
   ];
   let reports: number | null = null;
@@ -462,4 +465,64 @@ test("жалобы видит только хозяин каталога", async
   expect(hide).toHaveBeenCalledWith({ entry: "c1", hidden: true });
   fireEvent.click(await button("Удалить жалобу"));
   expect(await screen.findByText("Жалоб нет.")).toBeTruthy();
+});
+
+test("на жалобу можно ответить готовой фразой, а старая жалоба ответа не ждёт", async () => {
+  const old = {
+    ...facts,
+    id: "r1",
+    message: "Старая жалоба",
+    createdAt: "2026-12-23T12:00:00.000Z",
+    entry: null,
+    hidden: false,
+    pictures: 0,
+    canAnswer: false,
+    answer: null as string | null,
+    seen: false,
+  };
+  let rows = [{ ...old, id: "r2", message: "Мод не скачался", canAnswer: true }, old];
+  const answer = vi.fn((sent: { id: string; answer: string }) => {
+    rows = rows.map((report) => (report.id === sent.id ? { ...report, answer: sent.answer } : report));
+    return null;
+  });
+  show(() => nothing, {
+    search_catalog: () => ({ total: 0, pageSize: 20, rows: [], reports: 2 }),
+    get_recommendations: () => ({ likes: [], rows: [] }),
+    get_inbox: () => ({ total: rows.length, rows }),
+    answer_report: answer as unknown as () => unknown,
+  });
+  fireEvent.click(await button("Каталог"));
+  fireEvent.click(await button("Жалобы игроков: 2"));
+  expect(await screen.findByText(/Ответить на эту жалобу нельзя/)).toBeTruthy();
+  fireEvent.click(await button("Ответить"));
+  expect((await button("Отправить ответ")).disabled, "пустой ответ не уходит").toBe(true);
+  fireEvent.click(await button("Исправлено"));
+  expect(answer).not.toHaveBeenCalled();
+  fireEvent.click(await button("Отправить ответ"));
+  expect(await screen.findByText(/игрок его ещё не видел/)).toBeTruthy();
+  expect(screen.getByText(/^Исправили\. Обновите LDRUGT/)).toBeTruthy();
+  expect(answer).toHaveBeenCalledOnce();
+  expect(answer.mock.calls[0]?.[0].id).toBe("r2");
+});
+
+test("игрок видит ответы на свои жалобы по одному", async () => {
+  const seen = vi.fn(() => null);
+  const one = {
+    id: "r1",
+    title: "Подземелье",
+    message: "Не скачался мод",
+    answer: "Обновите <b>LDRUGT</b>",
+    answeredAt: "2026-12-28T12:00:00+00:00",
+  };
+  show(() => nothing, {
+    get_answers: () => [one, { ...one, id: "r2", answer: "Нужен снимок" }],
+    mark_answer_seen: seen,
+  });
+  expect(await screen.findByText("Обновите <b>LDRUGT</b>"), "ответ показан как текст").toBeTruthy();
+  expect(screen.getByText(/Не скачался мод/)).toBeTruthy();
+  fireEvent.click(await button("Понятно, дальше"));
+  expect(seen).toHaveBeenCalledWith({ id: "r1", answeredAt: one.answeredAt });
+  expect(await screen.findByText("Нужен снимок")).toBeTruthy();
+  fireEvent.click(await button("Понятно"));
+  expect(screen.queryByText("Нужен снимок")).toBeNull();
 });

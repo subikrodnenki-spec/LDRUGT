@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde::Deserialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
-use ugt_catalog::{Catalog, Facts, Inbox, LONGEST_MESSAGE, SHORTEST_MESSAGE};
+use ugt_catalog::{
+    Answer, Catalog, Facts, Inbox, LONGEST_ANSWER, LONGEST_MESSAGE, SHORTEST_MESSAGE,
+};
 use ugt_core::{GameId, GameRepository, LocalizationStore};
 use ugt_database::Database;
 use ugt_report::MOST_PICTURES;
@@ -16,7 +18,7 @@ use ugt_sharing::{Shared, line_of, text_of};
 use uuid::Uuid;
 
 use crate::commands::{CommandError, database, in_background, into_path};
-use crate::sharing::author_key;
+use crate::sharing::{author_key, known_key};
 use crate::state::AppState;
 
 /// Столько картинок может ждать отправки, если открыто несколько жалоб.
@@ -132,15 +134,66 @@ pub async fn send_report(
     Ok(())
 }
 
+/// Непрочитанные ответы на жалобы пользователя. Если он ни разу не открывал
+/// каталог и не жаловался, сервер не спрашивается.
+#[tauri::command]
+pub async fn get_answers(state: State<'_, AppState>) -> Result<Vec<Answer>, CommandError> {
+    let database = database(&state)?;
+    let catalog = state.catalog.clone();
+    in_background(move || {
+        let Some(key) = known_key(&database)? else {
+            return Ok(Vec::new());
+        };
+        let answers = catalog.answers(&key)?;
+        Ok(answers.into_iter().filter_map(readable).collect())
+    })
+    .await?
+}
+
+/// Убирает из ответа невидимые знаки. `None`, если читать в нём нечего.
+fn readable(answer: Answer) -> Option<Answer> {
+    Some(Answer {
+        title: line_of(&answer.title)?,
+        message: text_of(&answer.message, LONGEST_MESSAGE)?,
+        answer: text_of(&answer.answer, LONGEST_ANSWER)?,
+        ..answer
+    })
+}
+
+#[tauri::command]
+pub async fn mark_answer_seen(
+    id: String,
+    answered_at: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    with_key(&state, move |catalog, key| {
+        Ok(catalog.answer_seen(key, &id, &answered_at)?)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn answer_report(
+    id: String,
+    answer: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    let answer = text_of(&answer, LONGEST_ANSWER).ok_or(CommandError::EmptyAnswer)?;
+    with_key(&state, move |catalog, key| {
+        Ok(catalog.answer(key, &id, &answer)?)
+    })
+    .await
+}
+
 /// Жалобы игроков. Сервер отдаёт их только хозяину каталога.
 #[tauri::command]
 pub async fn get_inbox(offset: usize, state: State<'_, AppState>) -> Result<Inbox, CommandError> {
-    as_owner(&state, move |catalog, key| Ok(catalog.inbox(key, offset)?)).await
+    with_key(&state, move |catalog, key| Ok(catalog.inbox(key, offset)?)).await
 }
 
 #[tauri::command]
 pub async fn close_report(id: String, state: State<'_, AppState>) -> Result<(), CommandError> {
-    as_owner(&state, move |catalog, key| {
+    with_key(&state, move |catalog, key| {
         Ok(catalog.close_report(key, &id)?)
     })
     .await
@@ -152,13 +205,14 @@ pub async fn hide_translation(
     hidden: bool,
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
-    as_owner(&state, move |catalog, key| {
+    with_key(&state, move |catalog, key| {
         Ok(catalog.hide(key, &entry, hidden)?)
     })
     .await
 }
 
-async fn as_owner<T: Send + 'static>(
+/// Обращение к каталогу с тайным ключом. Что по нему можно, решает сервер.
+async fn with_key<T: Send + 'static>(
     state: &AppState,
     action: impl FnOnce(&Catalog, &str) -> Result<T, CommandError> + Send + 'static,
 ) -> Result<T, CommandError> {

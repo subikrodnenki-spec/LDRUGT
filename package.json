@@ -1,16 +1,16 @@
 {
   "name": "ugt",
   "private": true,
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "tauri": "tauri",
+    "tauri": "node scripts/no-names.mjs tauri",
     "release-key": "cargo run --quiet --release -p ugt-update -- key",
-    "release": "tauri build && cargo run --quiet --release -p ugt-update -- pack"
+    "release": "npm run tauri build && cargo run --quiet --release -p ugt-update -- pack"
   },
   "dependencies": {
     "@fontsource-variable/golos-text": "^5.3.1",

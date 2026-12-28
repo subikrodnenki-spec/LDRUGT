@@ -35,6 +35,7 @@ const TEXT_ADDON_IL2CPP: &[u8] = include_bytes!("../../../mod/il2cpp/UgtText.dll
 const X86_FIX: &str = "BepInEx/patchers/UGT/UgtX86.dll";
 const X86_FIX_LIBRARY: &[u8] = include_bytes!("../../../mod/il2cpp/UgtX86.dll");
 const TRANSLATIONS: &str = "BepInEx/Translation";
+const UNITY_LIBRARIES: &str = "BepInEx/unity-libs/";
 
 /// Что умеет дополнение в этой игре.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -161,11 +162,37 @@ fn il2cpp_addon(root: &Path) -> Result<TextAddon, PluginError> {
     )
 }
 
-/// Готовит файлы для папки игры из скачанных архивов.
+/// Библиотеки Unity, которые нужны `BepInEx` 6 при первом запуске игры.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Libraries {
+    /// Версия Unity: `2021.3.45`.
+    pub version: String,
+    /// `None`, если скачать их не удалось.
+    pub archive: Option<Vec<u8>>,
+}
+
+impl Libraries {
+    /// Версия без окончания: `2021.3.45f1` это `2021.3.45`.
+    #[must_use]
+    pub fn version(engine_version: &str) -> Option<String> {
+        let mut parts = engine_version.splitn(3, '.');
+        let number = |part: &str| part.parse::<u32>().ok();
+        let major = number(parts.next()?)?;
+        let minor = number(parts.next()?)?;
+        let last = parts.next()?;
+        let end = last.find(|c: char| !c.is_ascii_digit());
+        let build = number(&last[..end.unwrap_or(last.len())])?;
+        Some(format!("{major}.{minor}.{build}"))
+    }
+}
+
+/// Готовит файлы для папки игры из скачанных архивов. `libraries`: для
+/// загрузчика, который ставится в игру на IL2CPP.
 pub fn assemble(
     game: GameId,
     workspace: Workspace,
     archives: &[(Package, Vec<u8>)],
+    libraries: Option<Libraries>,
 ) -> Result<Vec<BuiltFile>, PluginError> {
     let mut files = Vec::new();
     for (package, bytes) in archives {
@@ -215,7 +242,28 @@ pub fn assemble(
         });
     }
     if !workspace.loader_present && !workspace.loader_config_present {
-        files.push(text_file(config::LOADER_CONFIG, config::LOADER));
+        let has_no_libraries = libraries.as_ref().is_some_and(|it| it.archive.is_none());
+        let ending = if has_no_libraries {
+            config::NO_LIBRARIES
+        } else {
+            ""
+        };
+        files.push(text_file(
+            config::LOADER_CONFIG,
+            &format!("{}{ending}", config::LOADER),
+        ));
+    }
+    if let Some(Libraries {
+        version,
+        archive: Some(bytes),
+    }) = libraries
+        && !workspace.loader_present
+    {
+        // Архив с таким именем `BepInEx` берёт вместо скачивания.
+        files.push(BuiltFile {
+            relative_path: format!("{UNITY_LIBRARIES}{version}.zip"),
+            bytes,
+        });
     }
     Ok(files)
 }
@@ -283,6 +331,7 @@ pub fn clean_up(root: &Path, backup: &mut Backup, renewing: bool) -> Result<Clea
         }
         backup.files.retain(|file| {
             ![config::LOADER_CONFIG, X86_FIX].contains(&file.relative_path.as_str())
+                && !file.relative_path.starts_with(UNITY_LIBRARIES)
         });
         for path in list_files(&root.join("BepInEx"), false)? {
             if path.extension().is_some_and(|extension| extension == "log") {

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use super::bundle;
 use super::reader::Reader;
 use super::source::{InBundle, OnDisk, Source};
+use super::speech;
 use crate::FormatError;
 
 /// Версии формата от Unity 2017 до Unity 6.
@@ -40,6 +41,8 @@ pub struct Object {
     pub texts: Vec<String>,
     /// Таблица языков `I2 Localization`, если это она.
     pub table: Option<LanguageTable>,
+    /// Реплики `Adventure Creator` на всех языках, если это они.
+    pub speech: Option<Vec<speech::Line>>,
 }
 
 /// Таблица языков, которую игре дал плагин `I2 Localization`.
@@ -234,21 +237,28 @@ fn behaviour(bytes: &[u8], file: &str, links: &[String], id: i64) -> Option<Obje
     };
     string(&mut reader)?;
     let table = language_table(&reader);
-    let texts = if table.is_none() {
-        strings(&mut reader)
+    let speech = if table.is_none() {
+        speech::lines(&reader)
     } else {
-        Vec::new()
+        None
     };
-    (table.is_some() || !texts.is_empty()).then_some(Object {
+    let is_known = table.is_some() || speech.is_some();
+    let texts = if is_known {
+        Vec::new()
+    } else {
+        strings(&mut reader)
+    };
+    (is_known || !texts.is_empty()).then_some(Object {
         script: (script_file, script),
         id,
         texts,
         table,
+        speech,
     })
 }
 
 /// Строка с длиной впереди. Если это не она, место чтения не сдвигается.
-fn string(reader: &mut Reader<'_>) -> Option<String> {
+pub(super) fn string(reader: &mut Reader<'_>) -> Option<String> {
     let mut ahead = reader.clone();
     let length = ahead.size().ok()?;
     let text = std::str::from_utf8(ahead.take(length).ok()?).ok()?;
@@ -341,7 +351,7 @@ fn terms(reader: &mut Reader<'_>) -> Option<Vec<(String, Vec<String>)>> {
     Some(terms)
 }
 
-fn string_list(reader: &mut Reader<'_>) -> Option<Vec<String>> {
+pub(super) fn string_list(reader: &mut Reader<'_>) -> Option<Vec<String>> {
     const MOST: usize = 128;
     let count = reader.size().ok().filter(|count| *count <= MOST)?;
     (0..count).map(|_| string(reader)).collect()

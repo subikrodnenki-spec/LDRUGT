@@ -465,13 +465,19 @@ async fn receive(
     })
 }
 
+/// Тайный ключ; при первом обращении к каталогу он придумывается.
 pub fn author_key(database: &Database) -> Result<String, StorageError> {
-    if let Some(key) = database.text(AUTHOR_KEY)? {
+    if let Some(key) = known_key(database)? {
         return Ok(key);
     }
     let key = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     database.save_text(AUTHOR_KEY, &key)?;
     Ok(key)
+}
+
+/// `None`: пользователь ещё ни разу не обращался к каталогу.
+pub fn known_key(database: &Database) -> Result<Option<String>, StorageError> {
+    database.text(AUTHOR_KEY)
 }
 
 /// Имя файла без знаков, которые Windows не разрешает.
@@ -497,6 +503,7 @@ mod tests {
     #[test]
     fn author_key_is_long_and_does_not_change() {
         let database = Database::open_in_memory().expect("база создаётся");
+        assert_eq!(known_key(&database).expect("ключа ещё нет"), None);
         let key = author_key(&database).expect("ключ создаётся");
         assert_eq!(key.len(), 64);
         assert_eq!(author_key(&database).expect("ключ читается"), key);

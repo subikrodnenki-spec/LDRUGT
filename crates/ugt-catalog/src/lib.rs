@@ -19,7 +19,9 @@ use thiserror::Error;
 use ugt_core::Engine;
 use ugt_sharing::{Manifest, checksum};
 
-pub use reports::{Facts, Inbox, LONGEST_MESSAGE, Report, SHORTEST_MESSAGE};
+pub use reports::{
+    Answer, Facts, Inbox, LONGEST_ANSWER, LONGEST_MESSAGE, Report, SHORTEST_MESSAGE,
+};
 
 /// Адрес сервера и открытый ключ. Ключ не тайный: он есть в каждой копии
 /// программы и разрешает только то, что описано в `server/catalog.sql`. Если

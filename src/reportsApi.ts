@@ -29,6 +29,20 @@ export interface Report extends Omit<Facts, "catalogId"> {
   entry: string | null;
   hidden: boolean;
   pictures: number;
+  /** Старым жалобам ответить нельзя: сервер не знает, чьи они. */
+  canAnswer: boolean;
+  answer: string | null;
+  /** Игрок прочитал ответ. */
+  seen: boolean;
+}
+
+/** Ответ разработчика на жалобу этого пользователя. */
+export interface Answer {
+  id: string;
+  title: string;
+  message: string;
+  answer: string;
+  answeredAt: string;
 }
 
 export interface Inbox {
@@ -39,6 +53,7 @@ export interface Inbox {
 export const MOST_PICTURES = 3;
 export const SHORTEST_MESSAGE = 10;
 export const LONGEST_MESSAGE = 2000;
+export const LONGEST_ANSWER = 1000;
 /** Столько жалоб сервер отдаёт за один раз. */
 export const INBOX_PAGE = 20;
 
@@ -57,6 +72,13 @@ export const sendReport = (subject: Subject, message: string, pictures: number[]
 
 export const getInbox = (offset: number) => invoke<Inbox>("get_inbox", { offset });
 export const closeReport = (id: string) => invoke<void>("close_report", { id });
+export const answerReport = (id: string, answer: string) =>
+  invoke<void>("answer_report", { id, answer });
+
+export const getAnswers = () => invoke<Answer[]>("get_answers");
+export const markAnswerSeen = (answer: Answer) =>
+  invoke<void>("mark_answer_seen", { id: answer.id, answeredAt: answer.answeredAt });
+
 export const hideTranslation = (entry: string, hidden: boolean) =>
   invoke<void>("hide_translation", { entry, hidden });
 

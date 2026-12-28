@@ -1,4 +1,6 @@
-//! Скачивание файлов известного размера. Сумму проверяет тот, кто скачивает.
+//! Скачивание файлов. Оборванное скачивание продолжается с того же места.
+
+mod keep;
 
 use std::io::{self, Read, Write};
 use std::time::Duration;
@@ -9,6 +11,11 @@ use reqwest::header::RANGE;
 use thiserror::Error;
 use ugt_core::CancelToken;
 
+pub use keep::{Wanted, fetch};
+
+/// Столько связь может молчать, прежде чем она считается оборванной.
+const SILENCE: Duration = Duration::from_secs(20);
+
 #[derive(Debug, Error)]
 pub enum DownloadError {
     #[error("скачивание отменено")]
@@ -17,6 +24,8 @@ pub enum DownloadError {
     Network(String),
     #[error("файл на сайте другого размера")]
     WrongSize,
+    #[error("сумма файла не совпала")]
+    WrongSum,
     #[error("не удалось записать на диск: {0}")]
     Write(io::Error),
 }
@@ -30,7 +39,7 @@ pub struct Source<'a> {
     pub done: u64,
 }
 
-/// Скачивает файл в `sink`. `advance` получает число новых байтов.
+/// Скачивает файл в `sink` за одну попытку. `advance` получает число новых байтов.
 pub fn download(
     source: Source<'_>,
     sink: &mut dyn Write,
@@ -42,14 +51,20 @@ pub fn download(
         return Ok(());
     }
     let mut response = request(source)?;
+    // Вместо файла может прийти страница провайдера «доступ закрыт». Писать её
+    // в начатый файл нельзя.
+    if response
+        .content_length()
+        .is_some_and(|length| length != source.size_bytes - done)
+    {
+        return Err(DownloadError::WrongSize);
+    }
     let mut chunk = vec![0; 256 * 1024];
     loop {
         if cancel.is_cancelled() {
             return Err(DownloadError::Cancelled);
         }
-        let count = response
-            .read(&mut chunk)
-            .map_err(|error| DownloadError::Network(format!("связь оборвалась ({error})")))?;
+        let count = response.read(&mut chunk).map_err(|error| lost(&error))?;
         if count == 0 {
             break;
         }
@@ -69,13 +84,36 @@ pub fn download(
     }
 }
 
+/// Скачивает небольшой файл, размер которого заранее неизвестен.
+pub fn download_small(url: &str, limit: u64) -> Result<Vec<u8>, DownloadError> {
+    let response = request(Source {
+        url,
+        size_bytes: limit,
+        done: 0,
+    })?;
+    let mut bytes = Vec::new();
+    response
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| lost(&error))?;
+    if bytes.len() as u64 > limit {
+        return Err(DownloadError::WrongSize);
+    }
+    Ok(bytes)
+}
+
+fn lost(error: &io::Error) -> DownloadError {
+    tracing::warn!(?error, "связь оборвалась");
+    DownloadError::Network("связь оборвалась".to_owned())
+}
+
 fn request(source: Source<'_>) -> Result<Response, DownloadError> {
     let client = Client::builder()
         .user_agent(concat!("ugt/", env!("CARGO_PKG_VERSION")))
         .connect_timeout(Duration::from_secs(20))
-        // Общего ограничения нет: у кого-то медленный интернет. Оборванная
-        // связь заметна по отсутствию данных.
-        .timeout(None)
+        // Это ограничение не на весь файл, а на ожидание следующей его части:
+        // медленный интернет не мешает.
+        .timeout(SILENCE)
         .tcp_keepalive(Duration::from_secs(15))
         // Исключение только для проверок на своём компьютере.
         .https_only(!source.url.starts_with("http://127.0.0.1:"))

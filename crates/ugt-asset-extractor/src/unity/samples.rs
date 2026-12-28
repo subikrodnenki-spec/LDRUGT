@@ -103,6 +103,37 @@ pub fn language_table(languages: &[(&str, &str)], terms: &[(&str, &[&str])]) -> 
     without_fields(&[(1, 0, content)])
 }
 
+/// Реплики плагина `Adventure Creator`: текст автора и переводы.
+#[must_use]
+pub fn speech(lines: &[(&str, &[&str])]) -> Vec<u8> {
+    let mut content = vec![0; 28];
+    text(&mut content, "SpeechManager");
+    content.extend([0, 0, 128, 63].repeat(4));
+    // Папка озвучки: эта настройка по записи похожа на реплику.
+    text(&mut content, "Speech");
+    text(&mut content, "");
+    content.extend([0; 4]);
+    content.extend(size(1).to_le_bytes());
+    text(&mut content, "");
+    content.extend(size(lines.len()).to_le_bytes());
+    for (number, (original, translations)) in lines.iter().enumerate() {
+        content.extend([0; 4]);
+        content.extend(size(number).to_le_bytes());
+        // Сцена, кто говорит, сама реплика и откуда она.
+        text(&mut content, "");
+        text(&mut content, "Narrator");
+        text(&mut content, original);
+        text(&mut content, "From: Cutscene");
+        content.extend([0; 4]);
+        content.extend(size(translations.len()).to_le_bytes());
+        for line in *translations {
+            text(&mut content, line);
+        }
+        content.extend([0; 40]);
+    }
+    without_fields(&[(1, 0, content)])
+}
+
 /// Номер объекта, номер типа (0: `MonoBehaviour`, 1: `MonoScript`), содержимое.
 fn without_fields(objects: &[(i64, u32, Vec<u8>)]) -> Vec<u8> {
     let mut bytes = vec![0; 48];

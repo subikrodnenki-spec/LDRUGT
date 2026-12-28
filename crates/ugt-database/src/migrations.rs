@@ -17,6 +17,11 @@ const LIST: &[M<'static>] = &[
 
 const MIGRATIONS: Migrations<'static> = Migrations::from_slice(LIST);
 
+/// В базе уже есть данные, и миграции будут их менять.
+pub fn will_rebuild(version: i64) -> bool {
+    usize::try_from(version).is_ok_and(|version| (1..LIST.len()).contains(&version))
+}
+
 /// Доводит базу до последней версии и возвращает номер этой версии.
 pub fn apply(connection: &mut Connection) -> Result<usize, DatabaseError> {
     MIGRATIONS

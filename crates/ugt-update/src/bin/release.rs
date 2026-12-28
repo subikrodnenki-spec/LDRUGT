@@ -107,6 +107,15 @@ fn prepare() -> Result<(), Box<dyn Error>> {
             "программа собрана раньше, чем изменились ключ или версия. Соберите её заново".into(),
         );
     }
+    // Путь к папке пользователя выдал бы всем его имя в Windows.
+    if let Ok(home) = env::var("USERPROFILE")
+        && contains(&program, home.as_bytes())
+    {
+        return Err(
+            "в программу попал путь к вашей папке пользователя. Соберите её командой npm run release"
+                .into(),
+        );
+    }
     let installer = fs::read(project.join(format!(
         "target/release/bundle/nsis/LDRUGT_{VERSION}_x64-setup.exe"
     )))

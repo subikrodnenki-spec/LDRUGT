@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-answers"
+description = "Enables the get_answers command without any pre-configured scope."
+commands.allow = ["get_answers"]
+
+[[permission]]
+identifier = "deny-get-answers"
+description = "Denies the get_answers command without any pre-configured scope."
+commands.deny = ["get_answers"]

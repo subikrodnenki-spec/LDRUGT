@@ -12,14 +12,13 @@ mod recommendations;
 mod reports;
 mod setup;
 mod sharing;
+mod start;
 mod state;
 mod updates;
 
 use std::path::PathBuf;
 
 use tauri::Manager;
-
-use crate::state::AppState;
 
 /// Другая папка данных: для разработки и проверок, чтобы не трогать настоящие.
 const DATA_DIR_VARIABLE: &str = "UGT_DATA_DIR";
@@ -65,13 +64,7 @@ fn main() {
                 Some(path) => PathBuf::from(path),
                 None => app.path().app_local_data_dir()?,
             };
-            let state = AppState::start(&data_dir, logging::init);
-            if let Ok(live) = &state.live {
-                let app = app.handle().clone();
-                live.translator.on_second_start(move || show_window(&app));
-            }
-            app.manage(state);
-            setup::resume_downloads(app.handle());
+            start::begin(app.handle(), data_dir);
             Ok(())
         })
         .register_asynchronous_uri_scheme_protocol(covers::SCHEME, |context, request, responder| {
@@ -91,7 +84,9 @@ fn main() {
             setup::choose_model,
             setup::download_models,
             setup::open_driver_page,
+            start::wait_for_start,
             commands::get_app_status,
+            commands::get_database_damage,
             commands::get_game_details,
             commands::get_game_fonts,
             commands::get_game_update,
@@ -151,6 +146,9 @@ fn main() {
             reports::send_report,
             reports::get_inbox,
             reports::close_report,
+            reports::get_answers,
+            reports::mark_answer_seen,
+            reports::answer_report,
             reports::hide_translation,
         ])
         .run(tauri::generate_context!());

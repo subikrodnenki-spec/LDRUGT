@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "src-tauri"]
 
 [workspace.package]
-version = "0.1.6"
+version = "0.1.7"
 edition = "2024"
 publish = false
 
@@ -81,7 +81,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Закрывает модель вместе с UGT, даже если он завершился аварийно.
 win32job = "2"
 # Видеокарта, память и место на диске. Та же версия, что у Tauri.
-windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Storage_FileSystem", "Win32_System_SystemInformation"] }
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Storage_FileSystem", "Win32_System_ProcessStatus", "Win32_System_SystemInformation"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 ttf-parser = "0.25"
 uuid = { version = "1", features = ["v4", "serde"] }

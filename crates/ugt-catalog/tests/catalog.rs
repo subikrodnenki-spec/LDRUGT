@@ -176,3 +176,47 @@ fn inbox_is_only_for_the_owner() {
         Err(CatalogError::NotOwner)
     ));
 }
+
+#[test]
+fn answer_goes_to_the_player_and_back() {
+    let (catalog, asked) = server(200, json!({"id": "7"}).to_string());
+    catalog.answer("ключ", "7", "Исправили").expect("принят");
+    catalog
+        .answer_seen("ключ", "7", "сегодня")
+        .expect("принято");
+    assert_eq!(
+        asked.recv().expect("вопрос был"),
+        (
+            "/rest/v1/rpc/catalog_inbox_answer".to_owned(),
+            json!({"p_key": "ключ", "p_id": "7", "p_answer": "Исправили"})
+        )
+    );
+    assert_eq!(
+        asked.recv().expect("вопрос был"),
+        (
+            "/rest/v1/rpc/catalog_answer_seen".to_owned(),
+            json!({"p_key": "ключ", "p_id": "7", "p_answered_at": "сегодня"})
+        )
+    );
+
+    let answers = json!([{
+        "id": "7", "title": "Игра", "message": "Не ставится", "answer": "Исправили",
+        "answeredAt": "2026-12-28T10:00:00+00:00"
+    }]);
+    let (catalog, _asked) = server(200, answers.to_string());
+    let answers = catalog.answers("ключ").expect("ответ понят");
+    assert_eq!(answers[0].answer, "Исправили");
+}
+
+#[test]
+fn inbox_of_the_server_without_answers_is_read() {
+    let rows = json!({"total": 1, "rows": [{
+        "id": "7", "title": "Игра", "message": "Не ставится", "engine": "unity",
+        "engineVersion": null, "steamId": null, "fingerprint": null, "translation": "нет",
+        "ugtVersion": "0.1.6", "createdAt": "2026-12-28T10:00:00+00:00", "entry": null,
+        "hidden": false, "pictures": 0
+    }]});
+    let (catalog, _asked) = server(200, rows.to_string());
+    let inbox = catalog.inbox("ключ", 0).expect("ответ понят");
+    assert!(!inbox.rows[0].can_answer && inbox.rows[0].answer.is_none());
+}

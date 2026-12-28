@@ -5,6 +5,7 @@ mod reader;
 pub mod scripts;
 mod serialized;
 mod source;
+pub mod speech;
 
 #[cfg(feature = "samples")]
 pub mod samples;

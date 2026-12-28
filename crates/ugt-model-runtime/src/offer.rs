@@ -1,19 +1,17 @@
 //! Модель, которую можно скачать: откуда она берётся и как ставится. Версии и
 //! суммы закреплены, поэтому подменённый файл не пройдёт проверку.
 
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, Read, Write};
+use std::fs::{self, File};
+use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 use ugt_core::CancelToken;
-use ugt_download::{DownloadError, Source, download};
+use ugt_download::{DownloadError, Wanted};
 use zip::ZipArchive;
 
 use crate::llama::SERVER;
-use crate::package::{MANIFEST, Manifest, ModelError, ModelFile, hash_file};
+use crate::package::{MANIFEST, Manifest, ModelError, ModelFile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteFile {
@@ -44,8 +42,6 @@ const ENGINE_FOLDER: &str = "engine";
 const MAX_ENGINE: u64 = 1500 * 1024 * 1024;
 /// Сколько места на диске оставить другим программам.
 const SPARE_SPACE: u64 = 500 * 1024 * 1024;
-const USELESS_ATTEMPTS: u32 = 5;
-const RETRY_PAUSE: Duration = Duration::from_secs(3);
 
 impl Offer {
     #[must_use]
@@ -148,80 +144,16 @@ fn fetch(
     cancel: &CancelToken,
     advance: &mut dyn FnMut(u64),
 ) -> Result<(), ModelError> {
-    let done = fs::metadata(path)
-        .map(|meta| meta.len())
-        .ok()
-        .filter(|done| *done <= remote.size_bytes);
-    let mut file = match done {
-        Some(_) => OpenOptions::new().append(true).open(path),
-        None => File::create(path),
-    }
-    .map_err(write_error(path))?;
-    let done = done.unwrap_or(0);
-    advance(done);
-    keep_trying(done, cancel, RETRY_PAUSE, &mut |done| {
-        let mut got = 0;
-        let result = download(source(remote, done), &mut file, cancel, &mut |count| {
-            got += count;
-            advance(count);
-        });
-        (got, result)
-    })
-    .map_err(failure)?;
-    file.flush().map_err(write_error(path))?;
-    drop(file);
-    let (sha256, _) = hash_file(path).map_err(write_error(path))?;
-    if sha256 != remote.sha256 {
-        // Продолжать испорченный файл бессмысленно.
-        fs::remove_file(path).map_err(write_error(path))?;
-        return Err(ModelError::Download("сумма файла не совпала".to_owned()));
-    }
-    Ok(())
-}
-
-const fn source(file: RemoteFile, done: u64) -> Source<'static> {
-    Source {
-        url: file.url,
-        size_bytes: file.size_bytes,
-        done,
-    }
-}
-
-fn failure(error: DownloadError) -> ModelError {
-    match error {
+    let wanted = Wanted {
+        addresses: &[remote.url],
+        sha256: remote.sha256,
+        size_bytes: remote.size_bytes,
+    };
+    ugt_download::fetch(wanted, path, cancel, advance).map_err(|error| match error {
         DownloadError::Cancelled => ModelError::Cancelled,
+        DownloadError::Write(source) => write_error(path)(source),
         other => ModelError::Download(other.to_string()),
-    }
-}
-
-/// Продолжает скачивание после обрывов связи. Сдаётся, если несколько попыток
-/// подряд не принесли ничего. `attempt` получает, сколько байтов уже есть, и
-/// возвращает, сколько добавилось.
-fn keep_trying(
-    mut done: u64,
-    cancel: &CancelToken,
-    pause: Duration,
-    attempt: &mut dyn FnMut(u64) -> (u64, Result<(), DownloadError>),
-) -> Result<(), DownloadError> {
-    let mut useless = 0;
-    loop {
-        let (got, result) = attempt(done);
-        done += got;
-        useless = if got > 0 { 0 } else { useless + 1 };
-        match result {
-            Err(DownloadError::Network(reason)) if useless < USELESS_ATTEMPTS => {
-                tracing::warn!(reason, done, "скачивание продолжится");
-            }
-            other => return other,
-        }
-        let resume = Instant::now() + pause;
-        while Instant::now() < resume {
-            if cancel.is_cancelled() {
-                return Err(DownloadError::Cancelled);
-            }
-            thread::sleep(Duration::from_millis(100));
-        }
-    }
+    })
 }
 
 /// Достаёт сервер и его библиотеки. Остальные программы архива не нужны.
@@ -277,58 +209,5 @@ fn write_error(path: &Path) -> impl FnOnce(io::Error) -> ModelError + '_ {
     move |source| ModelError::Write {
         path: path.to_path_buf(),
         source,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn lost() -> DownloadError {
-        DownloadError::Network("связь оборвалась".to_owned())
-    }
-
-    #[test]
-    fn download_continues_after_lost_connections() {
-        let mut starts = Vec::new();
-        let result = keep_trying(10, &CancelToken::default(), Duration::ZERO, &mut |done| {
-            starts.push(done);
-            if starts.len() < 8 {
-                (5, Err(lost()))
-            } else {
-                (5, Ok(()))
-            }
-        });
-        assert!(result.is_ok());
-        assert_eq!(starts, [10, 15, 20, 25, 30, 35, 40, 45]);
-    }
-
-    #[test]
-    fn download_stops_when_there_is_no_connection_or_no_sense() {
-        let mut attempts = 0;
-        let result = keep_trying(0, &CancelToken::default(), Duration::ZERO, &mut |_| {
-            attempts += 1;
-            (0, Err(lost()))
-        });
-        assert!(matches!(result, Err(DownloadError::Network(_))));
-        assert_eq!(attempts, USELESS_ATTEMPTS);
-
-        attempts = 0;
-        let result = keep_trying(0, &CancelToken::default(), Duration::ZERO, &mut |_| {
-            attempts += 1;
-            (5, Err(DownloadError::WrongSize))
-        });
-        assert!(matches!(result, Err(DownloadError::WrongSize)));
-        assert_eq!(attempts, 1);
-    }
-
-    #[test]
-    fn waiting_for_the_connection_can_be_cancelled() {
-        let cancel = CancelToken::default();
-        let result = keep_trying(0, &cancel, Duration::from_secs(60), &mut |_| {
-            cancel.cancel();
-            (1, Err(lost()))
-        });
-        assert!(matches!(result, Err(DownloadError::Cancelled)));
     }
 }

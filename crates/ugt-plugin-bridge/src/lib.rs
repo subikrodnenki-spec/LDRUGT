@@ -22,7 +22,7 @@ pub use live::{LiveError, LiveTranslator, LoadProvider};
 pub use packages::{OfficialReleases, Package, PackageSource, required};
 pub use ready::ready_file;
 pub use server::{Answer, Server, port, show_running};
-pub use workspace::{Cleaned, TextAddon, Workspace, assemble, clean_up};
+pub use workspace::{Cleaned, Libraries, TextAddon, Workspace, assemble, clean_up};
 
 #[derive(Debug, Error)]
 pub enum PluginError {
@@ -30,7 +30,11 @@ pub enum PluginError {
     UnknownBuild,
     #[error("в игре уже стоит {0}. Чтобы ничего не сломать, LDRUGT не ставит перевод поверх")]
     OtherMod(&'static str),
-    #[error("не удалось скачать {name}: {reason}. Проверьте интернет и попробуйте ещё раз")]
+    #[error(
+        "не удалось скачать {name}: {reason}. Проверьте интернет и нажмите ещё раз: скачивание \
+         продолжится с того же места. Если не помогает, сайт может быть закрыт у вашего \
+         провайдера: попробуйте другой интернет или VPN"
+    )]
     Download { name: &'static str, reason: String },
     #[error("скачанный файл {0} не совпал с официальным, LDRUGT его не использует")]
     WrongChecksum(&'static str),

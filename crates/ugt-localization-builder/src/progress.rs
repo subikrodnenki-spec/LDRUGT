@@ -118,7 +118,11 @@ impl<'a> Tracker<'a> {
     pub fn enter(&mut self, state: JobState) -> Result<(), BuildError> {
         self.check()?;
         match self.state.transition_to(state) {
-            Ok(next) => self.state = next,
+            Ok(next) => {
+                self.state = next;
+                self.done = 0;
+                self.measured_from = None;
+            }
             // Порядок шагов задан в этом же модуле, поэтому это ошибка в коде.
             Err(error) => unreachable!("{error}"),
         }
@@ -129,6 +133,15 @@ impl<'a> Tracker<'a> {
             total: 0,
             seconds_left: None,
         });
+        Ok(())
+    }
+
+    /// Тот же шаг, но считать теперь другое.
+    pub fn restart(&mut self) -> Result<(), BuildError> {
+        self.check()?;
+        self.done = 0;
+        self.measured_from = None;
+        self.show(0, 0);
         Ok(())
     }
 

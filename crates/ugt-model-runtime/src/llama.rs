@@ -20,6 +20,8 @@ use ugt_core::Character;
 use ugt_translation::{LineProvider, LineRequest, TranslationError, TranslationProvider, is_fixed};
 use uuid::Uuid;
 use win32job::Job;
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::System::ProcessStatus::K32EmptyWorkingSet;
 
 use crate::package::{ModelError, ModelPackage};
 use crate::redist;
@@ -43,6 +45,11 @@ const ANSWER_LIMIT: Duration = Duration::from_secs(600);
 const CLOSING_LIMIT: Duration = Duration::from_secs(5);
 /// Столько последних сообщений программы попадает в журнал, если она упала.
 const LAST_WORDS: usize = 12;
+/// Снимков памяти на одну просьбу. Каждый занимает около 25 мегабайтов обычной
+/// памяти, а по умолчанию их до 32. Один хранит прочитанные указания, второй
+/// нужен самой программе: с одним указания читаются каждый раз заново, и
+/// перевод на треть медленнее.
+const SNAPSHOTS: usize = 2;
 pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const INSTRUCTIONS: &str = include_str!("instructions.txt");
@@ -184,6 +191,9 @@ impl LlamaModel {
                 &AtomicBool::new(false),
             )
             .map_err(ModelError::Load)?;
+        if few_threads(launch.free_memory).is_some() {
+            model.return_memory();
+        }
         tracing::info!(
             model = model.version,
             slots,
@@ -192,6 +202,23 @@ impl LlamaModel {
             "модель загружена"
         );
         Ok(model)
+    }
+
+    /// Отдаёт Windows страницы файла модели: она уже в видеокарте, а в обычной
+    /// памяти осталось несколько лишних гигабайтов. Что ещё понадобится, Windows
+    /// вернёт сама. Измерено: занято 1,6 ГБ вместо 6, скорость та же.
+    #[allow(unsafe_code)]
+    fn return_memory(&mut self) {
+        let server = self
+            .server
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        // SAFETY: это программа, которую запустил UGT, и `Child` держит её
+        // открытой, поэтому указатель верен до конца вызова.
+        let is_done = unsafe { K32EmptyWorkingSet(HANDLE(server.as_raw_handle())) };
+        if let Err(error) = is_done.ok() {
+            tracing::warn!(%error, "лишняя память модели не освобождена");
+        }
     }
 
     fn wait_until_ready(&mut self, started: Instant) -> Result<(), ModelError> {
@@ -590,6 +617,7 @@ fn start(
         .args(["--backend-sampling", "--samplers", "top_k", "--top-k", "1"])
         // Прошлые просьбы не повторяются. Копировать их из видеокарты незачем.
         .args(["--cache-ram", "0"])
+        .args(["--ctx-checkpoints", &SNAPSHOTS.to_string()])
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

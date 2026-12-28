@@ -227,6 +227,11 @@
   overflow-wrap: anywhere;
 }
 
+.given-answer {
+  display: grid;
+  gap: 0.35rem;
+}
+
 .reports li {
   display: grid;
   gap: 0.75rem;

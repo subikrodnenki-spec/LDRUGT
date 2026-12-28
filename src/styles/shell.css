@@ -301,3 +301,79 @@ body,
 .update progress::-webkit-progress-bar {
   background: var(--page);
 }
+
+/* Ответ на жалобу: полоса под вкладками, работе не мешает. */
+.answer {
+  display: flex;
+  flex: none;
+  gap: 1.5rem;
+  align-items: center;
+  justify-content: space-between;
+  max-height: 40vh;
+  padding: 1rem 1.5rem;
+  overflow-y: auto;
+  background: var(--raised);
+}
+
+.answer > div {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 48rem;
+  overflow-wrap: anywhere;
+}
+
+.answer h2 {
+  font-size: 1rem;
+}
+
+.answer-text {
+  color: var(--text);
+  white-space: pre-line;
+}
+
+.asked {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.answer button {
+  flex: none;
+  background: var(--page);
+}
+
+/* Заставка при запуске. Обычно она видна доли секунды, поэтому надпись
+   появляется не сразу: иначе она бы только мелькала. */
+.starting {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1rem;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  background: var(--page);
+  color: var(--muted);
+  text-align: center;
+}
+
+.starting img {
+  width: 6rem;
+  height: 6rem;
+  filter: brightness(1.5);
+}
+
+.starting progress {
+  width: 12rem;
+}
+
+.starting-note {
+  display: grid;
+  gap: 1rem;
+  animation: appear 0.2s 0.4s ease-out backwards;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}

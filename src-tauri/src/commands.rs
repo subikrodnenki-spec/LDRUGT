@@ -55,6 +55,8 @@ pub enum CommandError {
     Picture(#[from] PictureError),
     #[error("опишите проблему чуть подробнее, хотя бы одним предложением")]
     ShortReport,
+    #[error("напишите ответ")]
+    EmptyAnswer,
     #[error("картинка потерялась. Уберите её и приложите снова")]
     LostPicture,
     #[error("сейчас переводится игра. Дождитесь конца или отмените перевод")]
@@ -77,6 +79,8 @@ pub enum CommandError {
     Cover(#[from] CoverError),
     #[error("не удалось открыть папку «{}»", .0.display())]
     OpenFolder(PathBuf),
+    #[error("подготовка прервалась, причина записана в журнал")]
+    NotStarted,
     #[error("внутренняя ошибка приложения")]
     Interrupted(#[from] tauri::Error),
 }
@@ -116,6 +120,17 @@ impl From<&AppState> for AppStatus {
 #[tauri::command]
 pub fn get_app_status(state: State<'_, AppState>) -> AppStatus {
     AppStatus::from(state.inner())
+}
+
+/// Что повреждено в базе. Ответ приходит не сразу: файл проверяется в фоне.
+#[tauri::command]
+pub async fn get_database_damage(
+    state: State<'_, AppState>,
+) -> Result<Option<String>, CommandError> {
+    // Неоткрытую базу проверять незачем: причина уже показана.
+    database(&state)?;
+    let check = Arc::clone(&state.check);
+    in_background(move || check.run_later()).await
 }
 
 #[tauri::command]
@@ -408,6 +423,7 @@ pub async fn in_background<T: Send + 'static>(
 mod tests {
     use std::convert::Infallible;
     use std::path::Path;
+    use std::time::Duration;
 
     use super::*;
 
@@ -444,6 +460,29 @@ mod tests {
             .expect_err("список недоступен");
         let shown = serde_json::to_value(&error).expect("ошибка сериализуется");
         assert_eq!(shown, "база данных недоступна");
+    }
+
+    /// Начало файла целое, поэтому база открывается, но дальше в ней мусор.
+    #[test]
+    fn damage_deep_in_the_database_is_found_after_start() {
+        let dir = tempfile::tempdir().expect("временная папка");
+        let path = dir.path().join("ugt.db");
+        let healthy = start(dir.path());
+        assert_eq!(healthy.check.run(Duration::ZERO), None);
+        drop(healthy);
+        damage_last_page(&path);
+
+        let state = start(dir.path());
+        assert!(state.database.is_ok(), "{:?}", state.database);
+        let damage = state.check.run(Duration::ZERO).expect("мусор найден");
+        assert!(damage.contains("повреждён"), "{damage}");
+    }
+
+    fn damage_last_page(path: &Path) {
+        let mut bytes = std::fs::read(path).expect("файл читается");
+        let from = bytes.len() - 4096;
+        bytes[from..].fill(0xAB);
+        std::fs::write(path, bytes).expect("файл пишется");
     }
 
     #[test]

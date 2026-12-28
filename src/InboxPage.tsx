@@ -1,3 +1,4 @@
+import { AnswerForm } from "./components/AnswerForm";
 import { FactList } from "./components/ReportForm";
 import { Pager } from "./components/Pager";
 import {
@@ -35,7 +36,8 @@ export function InboxPage() {
       <div>
         <h1>Жалобы игроков</h1>
         <p>
-          Их видите только вы. Разобранную жалобу удалите, остальные сервер сам удалит через 90 дней.
+          Их видите только вы. Сверху те, на которые ещё нет ответа. Разобранную жалобу удалите: ваш
+          ответ игрок всё равно получит. Остальные сервер сам удалит через 90 дней.
         </p>
       </div>
       <div className="catalog">
@@ -66,6 +68,7 @@ export function InboxPage() {
                 )}
                 <FactList facts={report} />
                 {report.hidden && <p>Этот перевод спрятан из каталога, игроки его не видят.</p>}
+                <AnswerForm report={report} onSent={inbox.reload} />
                 <div className="actions">
                   <button type="button" disabled={pending} onClick={() => close(report)}>
                     Удалить жалобу

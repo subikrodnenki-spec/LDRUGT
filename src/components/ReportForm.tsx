@@ -57,7 +57,10 @@ export function ReportForm({ subject, onClose }: Props) {
   if (sent) {
     return (
       <div className="share-form">
-        <p role="status">Жалоба отправлена. Спасибо, что помогаете исправить перевод.</p>
+        <p role="status">
+          Жалоба отправлена. Спасибо, что помогаете исправить перевод. Когда на неё ответят, вы
+          увидите это вверху окна LDRUGT.
+        </p>
         <div className="actions">
           <button type="button" onClick={onClose}>
             Закрыть
@@ -153,7 +156,7 @@ function Sent({ facts }: { facts: Facts }) {
     <div>
       <p>
         Вместе с описанием и снимками разработчик LDRUGT получит только это. Имени, папок и других
-        данных о вас там нет, поэтому ответить вам не получится.
+        данных о вас там нет. Ответ появится здесь же, в LDRUGT.
       </p>
       <FactList facts={facts} />
     </div>

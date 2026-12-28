@@ -12,20 +12,31 @@ use regex::Regex;
 use sha2::{Digest, Sha256};
 use ugt_asset_extractor::loose::{self, Format, language};
 use ugt_asset_extractor::unity::scripts::{self, Found, LanguageTable, Object};
+use ugt_asset_extractor::unity::speech;
 use ugt_asset_extractor::{dotnet, has_english_words};
-use ugt_core::{InspectError, LIVE_RESOURCE, SourceString, StringId};
+use ugt_core::{InspectError, LIVE_RESOURCE, ScriptCounter, SourceString, StringId};
 
 /// Компоненты, которые рисуют текст. Их первая строка и есть надпись.
 const LABELS: [&str; 4] = ["TextMeshProUGUI", "TextMeshPro", "Text", "TextMesh"];
 /// Скрипты самой Unity и плагинов: строки в них игрок не увидит.
-const SERVICE: [&str; 14] = [
+const SERVICE: [&str; 24] = [
+    "ActionAnim",
+    "ActionsManager",
+    "ActivationTrack",
+    "AnimationTrack",
+    "AudioTrack",
     "Button",
+    "CinemachineBlenderSettings",
+    "CinemachineTrack",
     "EventTrigger",
+    "HardwareJoystickMap",
+    "HardwareJoystickTemplateMap",
     "InputActionAsset",
     "InputManager",
     "Localize",
     "PlayerInput",
     "Slider",
+    "SoundBank",
     "StandaloneInputModule",
     "TMP_FontAsset",
     "TMP_Settings",
@@ -33,6 +44,15 @@ const SERVICE: [&str; 14] = [
     "TMP_StyleSheet",
     "Toggle",
     "VisualEffectAsset",
+];
+/// Объекты `Adventure Creator`, текст которых уже собран в общей таблице реплик
+/// на всех языках. В самих объектах остаются черновики автора на его языке.
+const SPOKEN: [&str; 5] = [
+    "ActionSpeech",
+    "InventoryManager",
+    "SettingsManager",
+    "SpeechPlayableClip",
+    "SpeechTrack",
 ];
 const MAX_DEPTH: usize = 8;
 /// Код самой игры. Рядом лежат библиотеки, в них текста для игрока нет.
@@ -109,6 +129,8 @@ fn collect(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) -> Result<(), 
 struct Texts {
     found: Vec<SourceString>,
     seen: HashSet<String>,
+    /// Реплики, вместо которых игра покажет английские: их перевод не нужен.
+    foreign: HashSet<String>,
 }
 
 impl Texts {
@@ -119,6 +141,9 @@ impl Texts {
             .map(|(id, class)| (id, class.as_str()))
             .collect();
         let class_of = |object: &Object| classes.get(&object.script).copied().unwrap_or_default();
+        for lines in speeches(files) {
+            self.foreign.extend(foreign(lines));
+        }
         // Сначала надписи: их видно в меню сразу после запуска.
         for (file, found) in files {
             for object in &found.objects {
@@ -138,16 +163,30 @@ impl Texts {
                     }
                 }
             }
+            for lines in found.objects.iter().filter_map(|it| it.speech.as_deref()) {
+                let Some(place) = english_place(lines) else {
+                    continue;
+                };
+                for text in lines.iter().flat_map(|line| spoken(&line[place])) {
+                    if !is_code(text) {
+                        self.add(text, file);
+                    }
+                }
+            }
             for (name, text) in &found.documents {
                 for text in document(name, text) {
                     self.add(&text, name);
                 }
             }
         }
+        let has_speech = speeches(files).any(|lines| english_place(lines).is_some());
         for (file, found) in files {
             for object in &found.objects {
                 let class = class_of(object);
-                if LABELS.contains(&class) || SERVICE.contains(&class) {
+                if LABELS.contains(&class)
+                    || SERVICE.contains(&class)
+                    || (has_speech && SPOKEN.contains(&class))
+                {
                     continue;
                 }
                 let scene = format!("{file}/{class}");
@@ -182,7 +221,10 @@ impl Texts {
     fn add(&mut self, text: &str, scene: &str) {
         // Вместо `XXX` игра сама подставит число или имя, как и вместо `{0}`.
         let text = &*BLANK.replace_all(text, "{$0}");
-        if !has_english_words(text) || !self.seen.insert(text.to_owned()) {
+        if !has_english_words(text)
+            || self.foreign.contains(text)
+            || !self.seen.insert(text.to_owned())
+        {
             return;
         }
         self.found.push(SourceString {
@@ -195,6 +237,58 @@ impl Texts {
             context: Some(scene.to_owned()),
         });
     }
+}
+
+fn speeches(files: &[(String, Found)]) -> impl Iterator<Item = &[speech::Line]> {
+    files
+        .iter()
+        .flat_map(|(_, found)| &found.objects)
+        .filter_map(|object| object.speech.as_deref())
+}
+
+/// Каким по счёту в каждой реплике стоит английский текст. Названия языков
+/// игра хранит по-разному, поэтому он узнаётся по словам.
+fn english_place(lines: &[speech::Line]) -> Option<usize> {
+    let count = lines.first()?.len();
+    (0..count)
+        .filter_map(|place| {
+            let mut words = ScriptCounter::default();
+            for line in lines {
+                words.add(&line[place]);
+            }
+            Some((words.english_lead()?, place))
+        })
+        .max()
+        .map(|(_, place)| place)
+}
+
+/// Реплики на остальных языках. Одинаковые с английскими («No!») остаются.
+fn foreign(lines: &[speech::Line]) -> HashSet<String> {
+    let Some(place) = english_place(lines) else {
+        return HashSet::new();
+    };
+    let english: HashSet<_> = lines.iter().map(|line| line[place].as_str()).collect();
+    let others = lines.iter().flatten().map(String::as_str);
+    others
+        .filter(|text| !english.contains(text))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Делит реплику так, как её покажет `Adventure Creator`: `[break]` начинает
+/// новую надпись, а паузы и смену лица игрок не видит. Реплику с переменной
+/// или меткой самой игры соберёт игра, и переведётся она во время игры.
+fn spoken(line: &str) -> Vec<&str> {
+    static UNSEEN: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\[(?:break|continue|hold|wait(?::[^\]]*)?|expression:[^\]]*)\]")
+            .expect("выражение проверено тестами")
+    });
+    static VARIABLE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\[\w+(?::[^\]]*)?\]").expect("выражение проверено тестами"));
+    let parts = UNSEEN.split(line).map(str::trim);
+    parts
+        .filter(|part| !part.is_empty() && !VARIABLE.is_match(part))
+        .collect()
 }
 
 fn english(table: &LanguageTable) -> impl Iterator<Item = &str> {
@@ -257,19 +351,25 @@ fn is_phrase(text: &str) -> bool {
 }
 
 fn is_code(text: &str) -> bool {
-    [
-        ", Version=",
-        ", Assembly-CSharp",
-        ", UnityEngine",
-        ", mscorlib",
-        "://",
-        "Assets/",
-        "();",
-        "#pragma",
-        "Lorem ipsum",
-    ]
-    .iter()
-    .any(|mark| text.contains(mark))
+    /// Имя ролика, звука или картинки: «Intro 02.webm».
+    static FILE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^[^\n]*\w\.(?:webm|mp4|mov|avi|wav|ogg|mp3|png|jpe?g|tga|psd|fbx|prefab|unity|json|xml|txt|asset)$")
+            .expect("выражение проверено тестами")
+    });
+    FILE.is_match(text)
+        || [
+            ", Version=",
+            ", Assembly-CSharp",
+            ", UnityEngine",
+            ", mscorlib",
+            "://",
+            "Assets/",
+            "();",
+            "#pragma",
+            "Lorem ipsum",
+        ]
+        .iter()
+        .any(|mark| text.contains(mark))
         || matches!(
             text,
             "New Text" | "Enter text..." | "Option A" | "Option B" | "Option C"
@@ -339,6 +439,76 @@ mod tests {
     }
 
     #[test]
+    fn only_english_lines_of_the_game_with_many_languages_are_taken() {
+        let dir = tempfile::tempdir().expect("временная папка");
+        let write = |name: &str, bytes| {
+            fs::write(dir.path().join(name), bytes).expect("файл пишется");
+        };
+        // Автор писал то по-итальянски, то по-английски.
+        write(
+            "resources.assets",
+            samples::speech(&[
+                (
+                    "La porta non si apre",
+                    &[
+                        "La porta non si apre",
+                        "The door is locked",
+                        "Die Tür ist zu",
+                    ],
+                ),
+                (
+                    "Where are you?[break] What was that?",
+                    &[
+                        "Dove sei?",
+                        "Where are you?[break] What was that?",
+                        "Wo bist du?",
+                    ],
+                ),
+                (
+                    "Raccogli [var:3] fiori",
+                    &[
+                        "Raccogli [var:3] fiori",
+                        "Pick [var:3] of the flowers",
+                        "Pflücke sie",
+                    ],
+                ),
+                ("No!", &["No!", "No!", "Nein!"]),
+                (
+                    "Usa la leva[nextPage]Corri",
+                    &[
+                        "Usa la leva[nextPage]Corri",
+                        "Use the lever[nextPage]Run",
+                        "Hebel",
+                    ],
+                ),
+            ]),
+        );
+        write(
+            "level0",
+            samples::scene(&[
+                (
+                    "ActionSpeech",
+                    &["Prendi questo fiore", "La porta non si apre"],
+                ),
+                ("Npc", &["Look at this", "Dove sei?"]),
+                ("HardwareJoystickMap", &["Pro Flight Stick"]),
+            ]),
+        );
+        let found = strings(dir.path(), Path::new("")).expect("папка читается");
+        let texts: Vec<_> = found.iter().map(|string| string.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "The door is locked",
+                "Where are you?",
+                "What was that?",
+                "No!",
+                "Look at this"
+            ]
+        );
+    }
+
+    #[test]
     fn phrases_are_told_from_code_and_other_languages() {
         for text in [
             "Cash Counter",
@@ -359,6 +529,7 @@ mod tests {
             "Item.Milk >= 1\nVar.HP < 10",
             "Nani.Main_004.Change\nVar.Salt = 1",
             "@back 9 id:HCG26",
+            "Intro Viaggio Past.webm",
         ] {
             assert!(!is_phrase(text), "{text}");
         }

@@ -168,14 +168,16 @@ export interface Package {
   purpose: string;
   license: string;
   url: string;
+  /** Точная копия на GitHub LDRUGT. Если она есть, скачивается первой. */
+  mirror: string | null;
   sha256: string;
   sizeBytes: number;
 }
 
 export interface PluginPlan {
   packages: Package[];
-  /** При первом запуске игры мод скачает ещё немного сам. */
-  downloadsOnFirstRun: boolean;
+  /** Нужны ли ещё файлы для версии Unity, на которой сделана игра. */
+  unityLibraries: boolean;
   /** Что умеет дополнение LDRUGT в этой игре. */
   textAddon: "fit" | "fit_and_fonts" | null;
 }
@@ -265,7 +267,11 @@ export interface Job {
   status: JobStatus;
 }
 
+/** Ответ приходит, когда программа готова к работе. */
+export const waitForStart = () => invoke<void>("wait_for_start");
 export const getAppStatus = () => invoke<AppStatus>("get_app_status");
+/** Что повреждено в базе, null, если ничего. Проверка идёт в фоне, ответ приходит не сразу. */
+export const getDatabaseDamage = () => invoke<string | null>("get_database_damage");
 export const getGames = () => invoke<Game[]>("get_games");
 export const getGameDetails = (id: string) => invoke<GameDetails>("get_game_details", { id });
 export const pickGameFolder = () => invoke<string | null>("pick_game_folder");

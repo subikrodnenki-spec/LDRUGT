@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
+use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -63,6 +63,9 @@ pub struct Database {
 
 impl Database {
     /// Открывает файл базы, создавая его при первом запуске, и применяет миграции.
+    ///
+    /// Повреждение здесь видно, только если не читается само начало файла.
+    /// Весь файл проверяет [`Database::check`].
     pub fn open(path: &Path) -> Result<Self, DatabaseError> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|source| DatabaseError::CreateDirectory {
@@ -77,6 +80,18 @@ impl Database {
             "база данных открыта"
         );
         Ok(database)
+    }
+
+    /// Ищет повреждения во всём файле базы. Она читается с диска целиком, а это
+    /// может занять десятки секунд, поэтому окно ждать проверку не должно.
+    /// Открытой базой в это время можно пользоваться.
+    pub fn check(path: &Path) -> Result<(), DatabaseError> {
+        let connection = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        check_integrity(&connection)
     }
 
     /// База в памяти: для тестов, на диск ничего не пишется.
@@ -95,7 +110,19 @@ impl Database {
                 Ok(text.map(|text| review::fold(&text)))
             },
         )?;
-        check_integrity(&connection)?;
+        let version: i64 = connection
+            .query_row("SELECT user_version FROM pragma_user_version", [], |row| {
+                row.get(0)
+            })
+            .and_then(|version| {
+                // Заодно читается описание всех таблиц.
+                connection.query_row("SELECT count(*) FROM sqlite_master", [], |_| Ok(version))
+            })
+            .map_err(damaged)?;
+        // Перестраивать таблицы в повреждённом файле опасно.
+        if migrations::will_rebuild(version) {
+            check_integrity(&connection)?;
+        }
         connection.pragma_update(None, "journal_mode", "WAL")?;
         // При включённых внешних ключах пересоздание таблицы в миграции удалило бы
         // связанные записи. Целостность проверяет сама миграция в конце.
@@ -123,21 +150,21 @@ impl Database {
 }
 
 fn check_integrity(connection: &Connection) -> Result<(), DatabaseError> {
+    let report: String = connection
+        .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))
+        .map_err(damaged)?;
+    if report == "ok" {
+        Ok(())
+    } else {
+        Err(DatabaseError::Corrupted(report))
+    }
+}
+
+fn damaged(error: rusqlite::Error) -> DatabaseError {
     use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
 
-    let report: Result<String, _> =
-        connection.query_row("PRAGMA quick_check(1)", [], |row| row.get(0));
-    match report {
-        Ok(report) if report == "ok" => Ok(()),
-        Ok(report) => Err(DatabaseError::Corrupted(report)),
-        Err(error)
-            if matches!(
-                error.sqlite_error_code(),
-                Some(DatabaseCorrupt | NotADatabase)
-            ) =>
-        {
-            Err(DatabaseError::Corrupted(error.to_string()))
-        }
-        Err(error) => Err(error.into()),
+    match error.sqlite_error_code() {
+        Some(DatabaseCorrupt | NotADatabase) => DatabaseError::Corrupted(error.to_string()),
+        _ => error.into(),
     }
 }

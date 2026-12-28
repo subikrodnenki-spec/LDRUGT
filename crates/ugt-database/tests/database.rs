@@ -136,6 +136,29 @@ fn damaged_file_is_reported_and_left_untouched() {
     );
 }
 
+/// Перед перестройкой таблиц проверяется весь файл, а не только его начало.
+#[test]
+fn damaged_file_is_not_migrated() {
+    let dir = tempfile::tempdir().expect("временная папка");
+    let path = dir.path().join("ugt.db");
+    raw_connection(&dir)
+        .execute_batch("PRAGMA journal_mode = DELETE; PRAGMA user_version = 6;")
+        .expect("версия меняется");
+    let mut bytes = std::fs::read(&path).expect("файл читается");
+    let from = bytes.len() - 4096;
+    bytes[from..].fill(0xAB);
+    std::fs::write(&path, &bytes).expect("файл пишется");
+
+    let checked = Database::check(&path).expect_err("проверка находит мусор");
+    assert!(
+        matches!(checked, DatabaseError::Corrupted(_)),
+        "{checked:?}"
+    );
+    let error = Database::open(&path).expect_err("повреждённый файл не открывается");
+    assert!(matches!(error, DatabaseError::Corrupted(_)), "{error:?}");
+    assert_eq!(std::fs::read(&path).expect("файл читается"), bytes);
+}
+
 #[test]
 fn database_from_newer_version_is_not_opened() {
     let dir = tempfile::tempdir().expect("временная папка");

@@ -20,7 +20,7 @@ export function ModTerms({ gameId, report, accepted, onAccept }: TermsProps) {
     );
   }
   const hasProtection = (report.protection?.length ?? 0) > 0;
-  const { packages, downloadsOnFirstRun, textAddon } = plan.value;
+  const { packages, unityLibraries, textAddon } = plan.value;
   return (
     <>
       <p>
@@ -32,7 +32,10 @@ export function ModTerms({ gameId, report, accepted, onAccept }: TermsProps) {
         Надписи и реплики, которые видны в файлах игры, LDRUGT переведёт заранее, до запуска: обычно
         это несколько минут. Ждать конца не обязательно: установить мод можно и раньше.
       </p>
-      <p>LDRUGT скачает с официальных страниц:</p>
+      <p>
+        LDRUGT скачает с официальных страниц, а если они не открываются, точную копию со страницы
+        LDRUGT на GitHub:
+      </p>
       <ul className="packages">
         {packages.map((item) => (
           <PackageItem key={item.url} item={item} />
@@ -46,10 +49,11 @@ export function ModTerms({ gameId, report, accepted, onAccept }: TermsProps) {
             " А если в шрифте игры нет русских букв, подберёт похожий шрифт."}
         </p>
       )}
-      {downloadsOnFirstRun && (
+      {unityLibraries && (
         <p>
-          При первом запуске игры BepInEx сам скачает со своего сайта файлы для её версии Unity,
-          поэтому один раз понадобится интернет, а запуск займёт около минуты.
+          Ещё LDRUGT возьмёт с сайта BepInEx файлы для версии Unity, на которой сделана игра: около 2
+          МБ. Если сайт не откроется, мод обойдётся без них. Первый запуск игры займёт около минуты:
+          мод к ней готовится.
         </p>
       )}
       <p>
@@ -87,7 +91,8 @@ function PackageItem({ item }: { item: Package }) {
       , {size} МБ: {item.purpose}. Лицензия {item.license}.
       <details>
         <summary>Откуда и как проверяется</summary>
-        <p className="path">{item.url}</p>
+        <p className="path">{item.mirror ?? item.url}</p>
+        {item.mirror && <p className="path">Если не откроется: {item.url}</p>}
         <p className="path">SHA-256: {item.sha256}</p>
       </details>
     </li>

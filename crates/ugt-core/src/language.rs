@@ -90,6 +90,14 @@ impl ScriptCounter {
             && self.english_words > self.other_words * 3
     }
 
+    /// Насколько текст похож на английский. `None`: это другой язык. По этому
+    /// числу из нескольких столбцов таблицы выбирается английский.
+    #[must_use]
+    pub fn english_lead(&self) -> Option<usize> {
+        self.reads_english()
+            .then(|| self.english_words - self.other_words)
+    }
+
     /// Письменность большинства строк.
     #[must_use]
     pub fn main(&self) -> Option<Script> {

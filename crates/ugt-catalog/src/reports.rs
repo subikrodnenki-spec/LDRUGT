@@ -12,6 +12,7 @@ use crate::{Catalog, CatalogError, known_engine};
 /// `server/catalog.sql`.
 pub const SHORTEST_MESSAGE: usize = 10;
 pub const LONGEST_MESSAGE: usize = 2000;
+pub const LONGEST_ANSWER: usize = 1000;
 
 /// Что уходит вместе с описанием, чтобы ошибку можно было повторить.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -52,6 +53,27 @@ pub struct Report {
     pub hidden: bool,
     /// Сколько картинок приложено.
     pub pictures: u32,
+    /// Сервер знает, кому вернуть ответ. У старых жалоб это не записано.
+    #[serde(default)]
+    pub can_answer: bool,
+    #[serde(default)]
+    pub answer: Option<String>,
+    /// Игрок прочитал ответ.
+    #[serde(default)]
+    pub seen: bool,
+}
+
+/// Ответ хозяина каталога на жалобу этого пользователя.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Answer {
+    /// Номер жалобы.
+    pub id: String,
+    pub title: String,
+    /// Что написал пользователь.
+    pub message: String,
+    pub answer: String,
+    pub answered_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +143,34 @@ impl Catalog {
         BASE64_STANDARD
             .decode(answer.picture)
             .map_err(|_| CatalogError::Damaged)
+    }
+
+    /// Отвечает на жалобу или меняет прежний ответ.
+    pub fn answer(&self, key: &str, report: &str, answer: &str) -> Result<(), CatalogError> {
+        self.call::<Value>(
+            "catalog_inbox_answer",
+            &json!({"p_key": key, "p_id": report, "p_answer": answer}),
+        )
+        .map(|_| ())
+    }
+
+    /// Непрочитанные ответы на жалобы этого пользователя.
+    pub fn answers(&self, key: &str) -> Result<Vec<Answer>, CatalogError> {
+        self.call("catalog_answers", &json!({"p_key": key}))
+    }
+
+    /// Этот ответ больше показывать не нужно.
+    pub fn answer_seen(
+        &self,
+        key: &str,
+        report: &str,
+        answered_at: &str,
+    ) -> Result<(), CatalogError> {
+        self.call::<Value>(
+            "catalog_answer_seen",
+            &json!({"p_key": key, "p_id": report, "p_answered_at": answered_at}),
+        )
+        .map(|_| ())
     }
 
     /// Удаляет разобранную жалобу.
