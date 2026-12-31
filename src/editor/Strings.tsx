@@ -105,19 +105,21 @@ export function Strings({ gameId, revision, busy, onRetranslate, onEdited }: Pro
   return (
     <section className="strings" aria-label="Строки">
       <div className="filters">
-        {FILTERS.map(({ show: name, title, count }) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={show === name}
-            onClick={() => {
-              move(0);
-              setShow(name);
-            }}
-          >
-            {title} <span>{counts[count].toLocaleString("ru")}</span>
-          </button>
-        ))}
+        <div className="switch">
+          {FILTERS.map(({ show: name, title, count }) => (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={show === name}
+              onClick={() => {
+                move(0);
+                setShow(name);
+              }}
+            >
+              {title} <span>{counts[count].toLocaleString("ru")}</span>
+            </button>
+          ))}
+        </div>
         <SearchField
           label="Поиск по оригиналу и переводу"
           placeholder="Найти в тексте"
@@ -191,7 +193,7 @@ export function Strings({ gameId, revision, busy, onRetranslate, onEdited }: Pro
                 checked={selected.has(row.id)}
                 onChange={() => toggle(row.id)}
               />
-              <p className="row-text row-source">{row.source}</p>
+              <p className="row-text row-source">{row.source.trim()}</p>
               {open === row.id ? (
                 <StringEditor
                   gameId={gameId}
@@ -210,7 +212,7 @@ export function Strings({ gameId, revision, busy, onRetranslate, onEdited }: Pro
                   title="Нажмите, чтобы исправить"
                   onClick={() => setOpen(row.id)}
                 >
-                  {row.translation ?? <em>Перевода нет</em>}
+                  {row.translation?.trim() ?? <em>Перевода нет</em>}
                 </button>
               )}
               <Status row={row} />

@@ -57,6 +57,11 @@
     "allow-save-length-limits",
     "allow-search-memory",
     "allow-edit-memory",
+    "allow-install-edits",
+    "allow-get-waiting-edits",
+    "allow-get-memory-games",
+    "allow-count-memory",
+    "allow-clear-memory",
     "allow-delete-memory",
     "allow-export-memory",
     "allow-import-memory",
@@ -83,6 +88,8 @@
     "allow-mark-answer-seen",
     "allow-answer-report",
     "allow-hide-translation",
+    "allow-get-statistics",
+    "allow-get-statistics-feed",
     "allow-take-translation",
     "allow-unpublish-translation"
   ]

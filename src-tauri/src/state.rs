@@ -17,13 +17,14 @@ use ugt_unreal3_adapter::Unreal3Adapter;
 use ugt_update::Updates;
 
 use crate::covers::Covers;
+use crate::edits::Edits;
 use crate::jobs::Jobs;
 use crate::reports::Drafts;
 use crate::setup::PREFER_FAST;
 use crate::updates::Updater;
 
 /// Другой адрес каталога: для проверок, чтобы не трогать настоящий.
-const CATALOG_VARIABLE: &str = "UGT_CATALOG";
+pub const CATALOG_VARIABLE: &str = "UGT_CATALOG";
 /// Другой адрес обновлений: тоже для проверок. Подпись при этом нужна настоящая.
 const UPDATES_VARIABLE: &str = "UGT_UPDATES";
 
@@ -43,6 +44,7 @@ pub struct AppState {
     pub check: Arc<DatabaseCheck>,
     pub scanner: Arc<Scanner>,
     pub jobs: Arc<Jobs>,
+    pub edits: Arc<Edits>,
     pub catalog: Catalog,
     pub covers: Covers,
     /// Картинки к жалобам, которые ещё не отправлены.
@@ -140,6 +142,10 @@ impl AppState {
                 Err(error) => tracing::error!(%error, "настройка модели не прочитана"),
             }
         }
+        let edits = database
+            .as_ref()
+            .map(|it| Edits::load(it))
+            .unwrap_or_default();
         let live = match &database {
             Ok(database) => Live::start(database, &jobs),
             Err(_) => Err("база данных не открылась".to_owned()),
@@ -161,6 +167,7 @@ impl AppState {
                 Box::new(KnownEngines),
             ])),
             jobs,
+            edits: Arc::new(edits),
             catalog: std::env::var(CATALOG_VARIABLE)
                 .map_or_else(|_| Catalog::default(), |address| Catalog::at(&address)),
             covers: Covers::new(&data_dir.join("covers")),

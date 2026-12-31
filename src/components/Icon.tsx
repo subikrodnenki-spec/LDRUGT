@@ -14,6 +14,7 @@ const PATHS = {
   undo: "M8 5L4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3",
   image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4",
   download: "M12 4v11M8 11l4 4 4-4M5 20h14",
+  trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5",
   check: "M5 12.5l4.5 4.5L19 7.5",
 } as const;
 

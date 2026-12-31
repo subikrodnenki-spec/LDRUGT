@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import rabbit from "../assets/rabbit.png";
 import { closeWindow, minimizeWindow, toggleMaximized, watchMaximized } from "../windowApi";
 
-/** Верхняя строка окна: за неё окно двигают, справа обычные кнопки Windows. */
-export function TitleBar() {
+/** Верхняя полоса окна: за неё окно двигают, справа обычные кнопки Windows. */
+export function TitleBar({ children }: { children?: ReactNode }) {
   const [isMaximized, setMaximized] = useState(false);
   useEffect(() => watchMaximized(setMaximized), []);
 
@@ -12,15 +12,18 @@ export function TitleBar() {
     <div className="title-bar">
       <span className="brand">
         <img src={rabbit} alt="" draggable={false} />
-        LDRUGT
+        <span>LDRUGT</span>
       </span>
-      <WindowButton title="Свернуть" shape="M0 5.5h10" action={minimizeWindow} />
-      <WindowButton
-        title={isMaximized ? "Свернуть в окно" : "Развернуть"}
-        shape={isMaximized ? "M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2" : "M.5.5h9v9h-9z"}
-        action={toggleMaximized}
-      />
-      <WindowButton title="Закрыть" shape="M.5.5l9 9M9.5.5l-9 9" action={closeWindow} />
+      {children}
+      <div className="window-buttons">
+        <WindowButton title="Свернуть" shape="M0 5.5h10" action={minimizeWindow} />
+        <WindowButton
+          title={isMaximized ? "Свернуть в окно" : "Развернуть"}
+          shape={isMaximized ? "M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2" : "M.5.5h9v9h-9z"}
+          action={toggleMaximized}
+        />
+        <WindowButton title="Закрыть" shape="M.5.5l9 9M9.5.5l-9 9" action={closeWindow} />
+      </div>
     </div>
   );
 }

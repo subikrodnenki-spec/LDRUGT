@@ -1,20 +1,15 @@
 import { useState } from "react";
 
-import { ActionRow } from "./ActionRow";
+import { ActionTile } from "./ActionTile";
 import { ReportForm } from "./ReportForm";
 
 /** Жалоба со страницы игры. */
 export function ReportProblem({ gameId }: { gameId: string }) {
   const [open, setOpen] = useState(false);
+  if (open) return <ReportForm subject={{ game: gameId }} onClose={() => setOpen(false)} />;
   return (
-    <section aria-label="Проблема с игрой">
-      {open ? (
-        <ReportForm subject={{ game: gameId }} onClose={() => setOpen(false)} />
-      ) : (
-        <ActionRow icon="flag" title="Сообщить о проблеме" onClick={() => setOpen(true)}>
-          Если сломано то, что не починить в редакторе. Описание увидит разработчик LDRUGT
-        </ActionRow>
-      )}
-    </section>
+    <ActionTile icon="flag" title="Сообщить о проблеме" onClick={() => setOpen(true)}>
+      Прочитает разработчик LDRUGT
+    </ActionTile>
   );
 }

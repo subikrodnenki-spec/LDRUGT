@@ -279,9 +279,10 @@ test("пол персонажа можно исправить", async () => {
 });
 
 test("в памяти можно исправить и удалить перевод, а файл загрузить", async () => {
-  const edit = vi.fn((_: unknown) => null);
+  const edit = vi.fn((_: unknown) => ({ games: [], waiting: [] }));
   const remove = vi.fn((_: unknown) => null);
   mockCommands({
+    get_memory_games: () => [],
     search_memory: () => ({
       total: 1,
       rows: [
@@ -293,15 +294,15 @@ test("в памяти можно исправить и удалить перев
     export_memory: () => null,
     import_memory: () => ({ total: 10, added: 7, damaged: 1 }),
   });
-  render(<MemoryPage />);
+  render(<MemoryPage onOpen={vi.fn()} />);
 
-  fireEvent.click(await screen.findByRole("button", { name: "Микстура" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Изменить: Микстура" }));
   const entry = within(screen.getByRole("listitem"));
   fireEvent.change(entry.getByRole("textbox"), { target: { value: "Зелье" } });
   fireEvent.click(entry.getByRole("button", { name: "Сохранить" }));
   await waitFor(() => expect(edit).toHaveBeenCalledWith({ entry: "m", text: "Зелье" }));
 
-  fireEvent.click(await screen.findByRole("button", { name: "Микстура" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Изменить: Микстура" }));
   fireEvent.click(screen.getByRole("button", { name: "Удалить из памяти" }));
   await waitFor(() => expect(remove).toHaveBeenCalledWith({ entry: "m" }));
 
@@ -314,4 +315,103 @@ test("в памяти можно исправить и удалить перев
       "Добавлено: 7 записей из 10. С ошибками и поэтому пропущено: 1. Остальные у вас уже есть.",
     ),
   ).toBeTruthy();
+});
+
+test("память отбирается по игре, а правка рассказывает, когда попадёт в игру", async () => {
+  const search = vi.fn((_: unknown) => ({
+    total: 1,
+    rows: [
+      { id: "m", source: "Potion", translation: "Микстура", context: null, game: "ULTRAKILL", origin: "model", status: "draft" },
+    ],
+  }));
+  const again = vi.fn((_: unknown) => null);
+  const games = [
+    { id: "1", title: "ULTRAKILL", translated: true },
+    { id: "2", title: "Лес", translated: false },
+  ];
+  let waiting: unknown[] = [{ gameId: "1", stage: { kind: "installing" } }];
+  mockCommands({
+    get_memory_games: () => games.map(({ id, title }) => ({ id, title })),
+    search_memory: search,
+    edit_memory: () => ({ games, waiting }),
+    get_waiting_edits: () => waiting,
+    install_edits: again,
+  });
+  render(<MemoryPage onOpen={vi.fn()} />);
+  await screen.findByRole("option", { name: "ULTRAKILL" });
+  fireEvent.change(screen.getByRole("combobox", { name: "Игра" }), { target: { value: "1" } });
+  await waitFor(() =>
+    expect(search).toHaveBeenLastCalledWith({
+      filter: { search: "", reviewedOnly: false, game: "1" },
+      offset: 0,
+    }),
+  );
+
+  fireEvent.click(await screen.findByRole("button", { name: "Изменить: Микстура" }));
+  fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+  await screen.findByText("Ставлю правку в «ULTRAKILL»…");
+  expect(screen.getByText(/В «Лес» сейчас стоит оригинал/)).toBeTruthy();
+
+  const change = async (stage: object | null) => {
+    waiting = stage ? [{ gameId: "1", stage }] : [];
+    await emit("edits", waiting);
+  };
+  await change({ kind: "gameRunning" });
+  await screen.findByText(/встанет сама, когда вы закроете игру/);
+  await change({ kind: "failed", reason: "нет места на диске" });
+  expect((await screen.findByRole("alert")).textContent).toContain("нет места на диске");
+  fireEvent.click(screen.getByRole("button", { name: "Попробовать ещё раз" }));
+  await waitFor(() => expect(again).toHaveBeenCalledWith({ id: "1" }));
+  await change(null);
+  await screen.findByText("Правка уже в «ULTRAKILL», можно запускать игру.");
+});
+
+test("память очищается только после подтверждения: у одной игры или у всех", async () => {
+  // В jsdom окна поверх страницы нет.
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+  const clear = vi.fn((_: unknown): string[] => []);
+  const count = vi.fn((_: unknown) => ({ total: 3633, mine: 2 }));
+  let games = [{ id: "1", title: "ULTRAKILL" }];
+  mockCommands({
+    get_memory_games: () => games,
+    search_memory: () => ({ total: 0, rows: [] }),
+    count_memory: count,
+    clear_memory: clear,
+  });
+  const openPage = vi.fn();
+  render(<MemoryPage onOpen={openPage} />);
+  await screen.findByRole("option", { name: "ULTRAKILL" });
+  const select = screen.getByRole<HTMLSelectElement>("combobox", { name: "Игра" });
+  fireEvent.change(select, { target: { value: "1" } });
+
+  const open = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Очистить перевод" }));
+    return screen.findByRole("alertdialog");
+  };
+  expect((await open()).textContent).toMatch(
+    /Удалить переводы игры «ULTRAKILL»\?.*3\s633 записи, из них исправлено вами: 2/,
+  );
+  expect(count).toHaveBeenLastCalledWith({ game: "1" });
+  fireEvent.click(screen.getByRole("button", { name: "Не удалять" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(clear).not.toHaveBeenCalled();
+
+  await open();
+  games = [];
+  fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+  await screen.findByText(/Переводы игры «ULTRAKILL» удалены/);
+  expect(clear).toHaveBeenLastCalledWith({ game: "1" });
+  await waitFor(() => expect(screen.queryByRole("option", { name: "ULTRAKILL" })).toBeNull());
+  expect(select.value).toBe("");
+  fireEvent.click(screen.getByRole("button", { name: "Открыть страницу игры" }));
+  expect(openPage).toHaveBeenCalledWith("1");
+
+  expect((await open()).textContent).toContain("Удалить переводы всех игр?");
+  clear.mockReturnValue(["Tiny Quest"]);
+  fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+  await screen.findByText(/Перевод остался здесь: Tiny Quest\./);
+  expect(clear).toHaveBeenLastCalledWith({ game: null });
+  expect(screen.queryByRole("button", { name: "Открыть страницу игры" })).toBeNull();
 });

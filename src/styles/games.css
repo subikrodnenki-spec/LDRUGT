@@ -3,7 +3,7 @@
   position: relative;
   display: grid;
   align-items: center;
-  height: clamp(17rem, 39vh, 26rem);
+  height: clamp(18rem, 40vh, 26rem);
   overflow: hidden;
   background: linear-gradient(115deg, hsl(var(--hue) 40% 28%), hsl(var(--hue) 40% 12%));
 }
@@ -23,9 +23,11 @@
   align-content: center;
   justify-items: start;
   height: 100%;
+  width: 100%;
   padding: 0 max(8rem, 28vw) 0 2rem;
-  background: linear-gradient(90deg, rgb(20 26 34 / 94%), rgb(20 26 34 / 80%) 45%, transparent);
-  justify-self: start;
+  background:
+    linear-gradient(transparent 62%, var(--page)),
+    linear-gradient(90deg, rgb(20 26 34 / 92%), rgb(20 26 34 / 62%) 38%, transparent 72%);
 }
 
 .feature-logo {
@@ -36,12 +38,42 @@
 }
 
 .feature h2 {
-  font-size: 1.75rem;
+  font-size: 2.5rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }
 
 .feature p {
-  max-width: 25rem;
+  max-width: 28rem;
   font-size: 1.0625rem;
+  font-weight: 500;
+}
+
+.feature .actions {
+  gap: 0.75rem;
+  margin-top: 0.35rem;
+}
+
+.feature .actions button {
+  min-height: 3.375rem;
+  padding: 0 1.75rem;
+  border-radius: 1rem;
+  font-size: 1.0625rem;
+}
+
+.feature .actions .play {
+  padding: 0 2.25rem;
+  font-size: 1.125rem;
+}
+
+/* Поверх картинки: сквозь кнопку видно игру. */
+button.glass {
+  background: rgb(215 230 245 / 16%);
+  backdrop-filter: blur(18px);
+}
+
+button.glass:hover:enabled {
+  background: rgb(215 230 245 / 25%);
 }
 
 .feature .problem {
@@ -57,7 +89,7 @@
 
 .shelf-small {
   grid-template-columns: repeat(auto-fill, minmax(9.25rem, 1fr));
-  gap: 1.5rem 1.125rem;
+  gap: 1.625rem 1.25rem;
 }
 
 .section-head + .shelf-small {
@@ -71,19 +103,25 @@
 }
 
 .tile {
+  position: relative;
   display: grid;
-  gap: 0.15rem;
+  gap: 0.2rem;
   align-content: start;
   justify-content: stretch;
   width: 100%;
   min-height: 0;
   padding: 0;
   background: none;
+  box-shadow: none;
   text-align: left;
 }
 
 .tile:hover:enabled {
   background: none;
+}
+
+.tile:active:enabled {
+  scale: 1;
 }
 
 .tile:focus-visible {
@@ -96,12 +134,52 @@
 }
 
 .tile .cover {
-  margin-bottom: 0.4rem;
-  transition: filter 0.15s;
+  margin-bottom: 0.5rem;
+  box-shadow: 0 0.75rem 1.625rem rgb(5 9 14 / 42%);
 }
 
 .tile:hover .cover {
-  filter: brightness(1.15);
+  filter: brightness(1.12);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tile .cover {
+    transition: filter 0.15s, translate 0.15s;
+  }
+
+  .tile:hover .cover {
+    translate: 0 -3px;
+  }
+}
+
+/* Переведённая игра: галочка на обложке. */
+.tile-check {
+  position: absolute;
+  z-index: 1;
+  right: 0.55rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--play);
+  box-shadow: 0 0.25rem 0.75rem rgb(5 9 14 / 50%);
+  color: var(--on-play);
+}
+
+/* Обложка всегда 2 на 3, поэтому её низ известен по ширине. */
+.shelf-small .tile {
+  container-type: inline-size;
+}
+
+.shelf-small .tile-check {
+  top: calc(150cqi - 2.55rem);
+}
+
+.tile-check .icon {
+  width: 1.1rem;
+  height: 1.1rem;
+  stroke-width: 3;
 }
 
 .tile-title {
@@ -115,7 +193,11 @@
 }
 
 .shelf-small .tile-title {
+  display: block;
   font-size: 0.875rem;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tile-note {
@@ -132,6 +214,7 @@
   flex-direction: column;
   width: 100%;
   aspect-ratio: 2 / 3;
+  border-radius: var(--corner-cover);
   background: var(--field);
   color: var(--muted);
 }
@@ -145,7 +228,7 @@
 .cover {
   display: block;
   width: 100%;
-  border-radius: var(--corner);
+  border-radius: var(--corner-cover);
   background: var(--field);
   object-fit: cover;
 }
@@ -180,19 +263,19 @@
 /* Страница игры: сверху картинка, она растворяется в фоне. */
 .game-head {
   position: relative;
-  height: clamp(13rem, 37vh, 26rem);
+  height: clamp(16rem, 37vh, 26rem);
   overflow: hidden;
 }
 
 .game-head-missing {
-  height: 9rem;
+  height: 11rem;
 }
 
 .game-head::before,
 .game-hero {
   position: absolute;
   inset: 0;
-  mask-image: linear-gradient(#000 62%, transparent);
+  mask-image: linear-gradient(#000 40%, transparent);
 }
 
 .game-head::before {
@@ -222,31 +305,17 @@
   }
 }
 
-.game-logo,
-.game-logo-text {
-  position: absolute;
-  bottom: 1.625rem;
-  left: 2rem;
-  max-width: min(24rem, 60%);
-}
-
-.game-logo {
-  max-height: 45%;
-  object-fit: contain;
-  object-position: 0 100%;
-}
-
-.game-logo-text {
-  font-size: 2.25rem;
-  font-weight: 750;
-  line-height: 1.1;
-}
-
 .game-body {
-  grid-template-columns: minmax(0, 1fr) 20.5rem;
-  gap: 2rem 3.5rem;
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) 21.25rem;
+  gap: 1.625rem 1.5rem;
   align-items: start;
-  padding-top: 1rem;
+  padding-top: 0;
+}
+
+/* Название и кнопки стоят на картинке во всю ширину, остальное под ней. */
+.game-main {
+  display: contents;
 }
 
 .localization,
@@ -255,123 +324,162 @@
   gap: 1rem;
 }
 
-.game-side {
-  gap: 1.75rem;
-}
-
-/* Полоса занимает всю ширину, а сведения начинаются под ней. */
 .game-bar {
   display: flex;
+  grid-column: 1 / -1;
   flex-wrap: wrap;
   gap: 1rem 1.6rem;
-  align-items: center;
-  padding-bottom: 0.25rem;
+  align-items: end;
+  align-content: end;
+  min-height: 7rem;
+  margin-top: -7rem;
+}
+
+.game-bar .actions {
+  gap: 0.75rem;
 }
 
 .game-bar .actions button {
-  min-height: 3.25rem;
-  font-size: 1rem;
+  min-height: 3.875rem;
+  padding: 0 1.75rem;
+  border-radius: 1.125rem;
+  font-size: 1.0625rem;
 }
 
-.game-bar .play,
-.game-bar .primary {
-  padding: 0 2.1rem;
-}
-
-.game-bar .actions .play,
-.game-bar .actions .primary {
-  font-size: 1.1875rem;
-}
-
-.game-name {
-  flex: 1 1 16rem;
-}
-
-.game-name h1 {
+.game-bar .actions :is(.play, .primary) {
+  padding: 0 2.5rem;
   font-size: 1.25rem;
 }
 
+.game-name {
+  flex: 1 1 20rem;
+}
+
+.game-name h1 {
+  font-size: clamp(1.75rem, 3.6vw, 2.875rem);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+  text-shadow: 0 0.1rem 1.5rem rgb(20 26 34 / 70%);
+}
+
 .game-name p {
-  margin: 0;
+  max-width: none;
+  margin-top: 0.6rem;
+  color: var(--text);
+  font-size: 1.0625rem;
+  font-weight: 500;
 }
 
 .game-rating {
   display: grid;
-  justify-items: end;
-  max-width: 17rem;
-  text-align: right;
+  gap: 0.25rem;
+  justify-items: start;
 }
 
-.page .game-rating p,
-.game-rating legend {
-  font-size: 0.8125rem;
-}
-
-/* Действия списком: каждое объясняет, что будет. */
-.action-rows {
-  margin-top: 0.25rem;
-}
-
-.action-rows > section > p {
-  padding: 0.85rem 0;
-}
-
-.action-row {
+/* Действия карточками: значок, что сделать и короткое пояснение. */
+.action-tiles {
   display: grid;
-  grid-template-columns: 1.5rem minmax(0, 1fr);
-  gap: 0.1rem 0.9rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: 0.875rem;
+}
+
+/* Сообщения и открытая форма стоят над кнопками и не разрывают их ряды. */
+.action-tiles > :not(.action-tile) {
+  grid-column: 1 / -1;
+  order: -1;
+}
+
+.action-tiles > .share-form {
+  max-width: none;
+  margin: 0;
+}
+
+.action-tile {
+  display: grid;
+  grid-template-columns: 3rem minmax(0, 1fr) 1.1rem;
+  gap: 0.1rem 1rem;
+  align-content: center;
   justify-content: stretch;
-  width: 100%;
-  padding: 0.85rem 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
+  min-height: 5.5rem;
+  padding: 1rem 1.25rem;
   text-align: left;
 }
 
-.action-row:hover:enabled {
-  background: none;
-}
-
-.action-row:hover:enabled .action-title {
-  color: var(--accent);
-}
-
-.action-row .icon {
+.action-tile > .badge,
+.action-tile > .icon {
   grid-row: 1 / 3;
-  width: 1.375rem;
-  height: 1.375rem;
-  margin-top: 0.1rem;
-  align-self: start;
-  color: var(--accent);
+  align-self: center;
+}
+
+.action-tile > .icon {
+  grid-column: 3;
+  width: 1.1rem;
+  height: 1.1rem;
+  color: var(--muted);
+  stroke-width: 2.2;
 }
 
 .action-title {
-  font-size: 1rem;
+  align-self: end;
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 1.0625rem;
+  letter-spacing: -0.012em;
+  line-height: 1.3;
 }
 
 .action-note {
-  max-width: 75ch;
+  grid-column: 2;
+  grid-row: 2;
   color: var(--muted);
   font-size: 0.875rem;
-  font-weight: 400;
+  font-weight: 450;
+  letter-spacing: 0;
+  line-height: 1.35;
+}
+
+/* Перевод идёт: что происходит и сколько осталось. */
+.job {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.25rem;
+}
+
+.job progress {
+  width: 100%;
+  background: var(--page);
+}
+
+.job progress::-webkit-progress-bar {
+  background: var(--page);
+}
+
+.game-side .card {
+  padding: 1.25rem 1.375rem;
 }
 
 .own-cover {
   display: flex;
   gap: 1rem;
   align-items: center;
-  margin-bottom: 0.75rem;
+  margin-top: 1rem;
 }
 
 .own-cover .cover {
-  width: 3.5rem;
+  width: 3.25rem;
+  border-radius: 0.5rem;
 }
 
 .own-cover > div {
   display: grid;
+  flex: 1;
   gap: 0.25rem;
-  justify-items: start;
+}
+
+.own-cover .quiet {
+  justify-self: center;
+  font-size: 0.875rem;
 }
 
 .fact-list {
@@ -382,8 +490,12 @@
   display: flex;
   gap: 0.25rem 1rem;
   justify-content: space-between;
-  padding: 0.55rem 0;
-  border-bottom: 1px solid var(--line);
+  padding: 0.7rem 0;
+  border-bottom: 1px solid rgb(255 255 255 / 5.5%);
+}
+
+.fact-list > div:last-child {
+  border: 0;
 }
 
 .fact-list dt {
@@ -392,6 +504,7 @@
 }
 
 .fact-list dd {
+  font-weight: 550;
   text-align: right;
 }
 
@@ -408,9 +521,14 @@
   text-align: left;
 }
 
+.fact-list dd.path {
+  color: var(--muted);
+  font-weight: 450;
+}
+
 .game-side h2 {
-  margin-bottom: 0.4rem;
-  font-size: 1rem;
+  margin-bottom: 0.35rem;
+  font-size: 1.125rem;
 }
 
 .packages {
@@ -437,5 +555,12 @@
 @media (max-width: 60rem) {
   .game-body {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .game-bar .actions button,
+  .game-bar .actions :is(.play, .primary) {
+    min-height: 3.25rem;
+    padding: 0 1.5rem;
+    font-size: 1.0625rem;
   }
 }

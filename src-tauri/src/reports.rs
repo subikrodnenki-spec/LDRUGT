@@ -212,7 +212,7 @@ pub async fn hide_translation(
 }
 
 /// Обращение к каталогу с тайным ключом. Что по нему можно, решает сервер.
-async fn with_key<T: Send + 'static>(
+pub async fn with_key<T: Send + 'static>(
     state: &AppState,
     action: impl FnOnce(&Catalog, &str) -> Result<T, CommandError> + Send + 'static,
 ) -> Result<T, CommandError> {

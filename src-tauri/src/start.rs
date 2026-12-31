@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::commands::CommandError;
 use crate::state::AppState;
-use crate::{logging, setup};
+use crate::{edits, logging, setup, statistics};
 
 /// Ещё не законченная подготовка.
 pub struct Start(Mutex<Option<JoinHandle<()>>>);
@@ -24,6 +24,8 @@ pub fn begin(app: &AppHandle, data_dir: PathBuf) {
         }
         own.manage(state);
         setup::resume_downloads(&own);
+        statistics::begin(&own);
+        edits::begin(&own);
     });
     app.manage(Start(Mutex::new(Some(work))));
 }

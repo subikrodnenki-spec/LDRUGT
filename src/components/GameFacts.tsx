@@ -26,7 +26,22 @@ export function GameFacts({ id, report, ownCover, onChanged }: Props) {
     report.scriptingBackend && BACKENDS[report.scriptingBackend],
   ];
   return (
-    <aside aria-label="Об игре">
+    <aside className="card" aria-labelledby="facts-title">
+      <h2 id="facts-title">Об игре</h2>
+      <dl className="fact-list">
+        <Fact name="Движок">{engine.filter(Boolean).join(" ")}</Fact>
+        {report.textLines !== null && (
+          <Fact name="Строк с текстом">{report.textLines.toLocaleString("ru")}</Fact>
+        )}
+        <Fact name="Файлов с текстом">{report.textResources.length}</Fact>
+        <Fact name="Языки">{listOr(report.languages, "Не указаны")}</Fact>
+        <Fact name="Античит">{listOr(report.anticheat, "Не найден")}</Fact>
+        <Fact name="Игра по сети">{listOr(report.online, "Признаков не найдено")}</Fact>
+        {report.architecture && (
+          <Fact name="Программа">{ARCHITECTURES[report.architecture]}</Fact>
+        )}
+        <Fact name="Файл игры" long>{report.exePath}</Fact>
+      </dl>
       <div className="own-cover">
         <Cover src={gameCover(id, "portrait")} title={report.title} />
         <div>
@@ -55,20 +70,6 @@ export function GameFacts({ id, report, ownCover, onChanged }: Props) {
           {error}
         </p>
       )}
-      <dl className="fact-list">
-        <Fact name="Движок">{engine.filter(Boolean).join(" ")}</Fact>
-        {report.textLines !== null && (
-          <Fact name="Строк с текстом">{report.textLines.toLocaleString("ru")}</Fact>
-        )}
-        <Fact name="Файлов с текстом">{report.textResources.length}</Fact>
-        <Fact name="Языки">{listOr(report.languages, "Не указаны")}</Fact>
-        <Fact name="Античит">{listOr(report.anticheat, "Не найден")}</Fact>
-        <Fact name="Игра по сети">{listOr(report.online, "Признаков не найдено")}</Fact>
-        {report.architecture && (
-          <Fact name="Программа">{ARCHITECTURES[report.architecture]}</Fact>
-        )}
-        <Fact name="Файл игры" long>{report.exePath}</Fact>
-      </dl>
     </aside>
   );
 }

@@ -2,6 +2,7 @@ import { getSteamGames, type SteamGame, steamCover } from "../covers";
 import { useLoaded } from "../useLoaded";
 import { useKept } from "../visits";
 import { Cover } from "./Cover";
+import { Icon } from "./Icon";
 import { PickGame } from "./PickGame";
 import { SearchField } from "./SearchField";
 
@@ -26,11 +27,11 @@ export function SteamGames({ onPick, onOpen }: Props) {
       <div className="section-head">
         <div>
           <h2 id="steam-title">
-            {all.length > 0 ? "Игры из Steam на этом компьютере" : "Какую игру перевести?"}
+            {all.length > 0 ? "Игры из Steam" : "Какую игру перевести?"}
           </h2>
           <p>
-            {all.length > 0 ? "Нажмите на игру" : "Выберите папку с игрой"}, и LDRUGT проверит, можно
-            ли её перевести. При проверке файлы игры не меняются.
+            {all.length > 0 ? "Выберите игру" : "Укажите папку с игрой"}, и LDRUGT проверит, можно ли
+            её перевести
           </p>
         </div>
         <div className="tools">
@@ -70,8 +71,13 @@ function Tile({ game, onPick, onOpen }: Props & { game: SteamGame }) {
         onClick={() => (translated ? onOpen(translated) : onPick(game.path))}
       >
         <Cover src={steamCover(game.appId, "portrait")} title={game.title} />
+        {translated && (
+          <span className="tile-check">
+            <Icon name="check" />
+          </span>
+        )}
         <span className="tile-title">{game.title}</span>
-        {translated && <span className="tile-note working">Переведена</span>}
+        {translated && <span className="sr-only">Переведена</span>}
       </button>
     </li>
   );

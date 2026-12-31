@@ -33,8 +33,8 @@ export function ModTerms({ gameId, report, accepted, onAccept }: TermsProps) {
         это несколько минут. Ждать конца не обязательно: установить мод можно и раньше.
       </p>
       <p>
-        LDRUGT скачает с официальных страниц, а если они не открываются, точную копию со страницы
-        LDRUGT на GitHub:
+        LDRUGT скачает точную копию со своей страницы на GitHub или файл с официальной страницы. Откуда
+        именно, видно под каждым названием:
       </p>
       <ul className="packages">
         {packages.map((item) => (

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-statistics-feed"
+description = "Enables the get_statistics_feed command without any pre-configured scope."
+commands.allow = ["get_statistics_feed"]
+
+[[permission]]
+identifier = "deny-get-statistics-feed"
+description = "Denies the get_statistics_feed command without any pre-configured scope."
+commands.deny = ["get_statistics_feed"]

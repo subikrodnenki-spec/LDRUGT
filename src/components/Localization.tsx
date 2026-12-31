@@ -24,11 +24,12 @@ import type { Shared } from "../sharingApi";
 import { useJob } from "../useJob";
 import { useLoaded } from "../useLoaded";
 import { count, day, lines } from "../words";
-import { ActionRow } from "./ActionRow";
+import { ActionTile, ActionTiles } from "./ActionTile";
 import { GameBar } from "./GameBar";
 import { Hero } from "./Hero";
 import { PlayIcon } from "./Icon";
 import { ModGuide, ModTerms } from "./Mod";
+import { ReportProblem } from "./ReportProblem";
 import { Verdict } from "./Verdict";
 
 interface Props {
@@ -39,13 +40,15 @@ interface Props {
   shared: Shared | null;
   /** Сколько строк осталось без перевода. */
   untranslated: number;
+  /** Переводы игры стёрты из памяти. */
+  cleared: boolean;
   /** Задача, которая была до чтения этих сведений. */
   jobBefore: Job | null;
   /** Оценка перевода, если его уже можно оценить. */
   rating: ReactNode;
   onChanged: () => void;
   onEdit: () => void;
-  /** Другие действия с игрой. */
+  /** Обмен переводом. */
   children: ReactNode;
 }
 
@@ -65,6 +68,7 @@ export function Localization({
   hero,
   shared,
   untranslated,
+  cleared,
   jobBefore,
   rating,
   onChanged,
@@ -108,7 +112,10 @@ export function Localization({
         onCancel={() => run(cancelLocalization)}
         onEnough={() => run(finishEarly)}
       >
-        {children}
+        <ActionTiles>
+          {children}
+          <ReportProblem gameId={game.id} />
+        </ActionTiles>
       </Running>
     );
   }
@@ -125,9 +132,11 @@ export function Localization({
   const canRenew = update !== null && update.blocked === null;
   const waiting =
     shared !== null && (!translated || shared.importedAt > (game.translatedAt ?? ""));
+  // Память очищена, а убрать перевод из игры не вышло: её переводят как впервые.
+  const canRedo = translated && cleared && !update && !lost && !waiting;
   // Чужой перевод ставится сразу, а чего в нём нет, переводит программа.
   const canFinish =
-    translated && !usesMod && !update && !lost && !waiting && shared !== null && untranslated > 0;
+    translated && !canRedo && !usesMod && !update && !lost && !waiting && shared !== null && untranslated > 0;
   const replacesEnglish = report.textResources.some(
     (r) => IN_PLACE_OF_ENGLISH.includes(r.format),
   );
@@ -141,18 +150,43 @@ export function Localization({
       Русифицировать
     </button>
   );
+  const tiles = (
+    <ActionTiles>
+      <ActionTile icon="edit" title="Исправить перевод" onClick={onEdit}>
+        Фразы, словарь и имена
+      </ActionTile>
+      {translated && usesMod && !update && !lost && !canRedo && (
+        <ActionTile
+          icon="refresh"
+          title="Обновить перевод"
+          disabled={pending}
+          onClick={() => run(() => startLocalization(game.id, true))}
+        >
+          После новой версии LDRUGT. Ваши правки останутся
+        </ActionTile>
+      )}
+      {children}
+      <ReportProblem gameId={game.id} />
+      {translated && (
+        <ActionTile icon="undo" title="Вернуть оригинал" disabled={pending} onClick={restore}>
+          Убрать перевод из игры
+        </ActionTile>
+      )}
+    </ActionTiles>
+  );
   return (
-    <section className="localization" aria-label="Перевод">
+    <>
       <GameBar
         title={game.title}
         status={
-          <p className={translated ? "working" : undefined}>
+          <p className={translated && !canRedo ? "ready" : undefined}>
             {translated && game.translatedAt
-              ? `Игра на русском с ${day(game.translatedAt)}`
+              ? canRedo
+                ? "Перевод очищен"
+                : `На русском с ${day(game.translatedAt)}`
               : "Ещё не переведена"}
           </p>
         }
-        aside={translated && rating}
       >
         {translated ? (
           <>
@@ -176,18 +210,30 @@ export function Localization({
                 Поставить перевод снова
               </button>
             )}
-            <button
-              type="button"
-              className="play"
-              disabled={pending || lost === "game"}
-              onClick={() => run(() => launchGame(game.id))}
-            >
-              <PlayIcon />
-              Играть
-            </button>
+            {!canRedo && (
+              <button
+                type="button"
+                className="play"
+                disabled={pending || lost === "game"}
+                onClick={() => run(() => launchGame(game.id))}
+              >
+                <PlayIcon />
+                Играть
+              </button>
+            )}
             {waiting && (
               <button type="button" disabled={pending} onClick={() => start(true)}>
                 Поставить загруженный перевод
+              </button>
+            )}
+            {canRedo && (
+              <button
+                type="button"
+                className="primary"
+                disabled={pending || modelError !== null}
+                onClick={() => start(true)}
+              >
+                Русифицировать
               </button>
             )}
             {canFinish && modelError === null && (
@@ -200,102 +246,91 @@ export function Localization({
           !usesMod && translate
         )}
       </GameBar>
-      {error && (
-        <p className="problem" role="alert">
-          {error}
-        </p>
-      )}
-      <Outcome job={job} translated={translated} usesMod={usesMod} />
-      <Verdict report={report} translated={translated} />
-      {update && <Updated blocked={update.blocked} />}
-      {lost && (
-        <p className="notice" role="status">
-          {LOST[lost]}
-        </p>
-      )}
-      {waiting && (
-        <SharedPlan
-          shared={shared}
-          button={translated ? "Поставить загруженный перевод" : "Русифицировать"}
-          withoutModel={withoutModel}
-          usesMod={usesMod}
-        />
-      )}
-      {canFinish && (
-        <p>
-          В переводе другого игрока нет {count(untranslated, "строки", "строк", "строк")} вашей игры: они остались на
-          английском.{" "}
-          {modelError === null
-            ? "Нажмите «Перевести остальное», и их переведёт программа."
-            : "Чтобы программа перевела их сама, скачайте модель перевода."}
-        </p>
-      )}
-      {translated && replacesEnglish && (
-        <p>
-          Русский текст стоит на месте английского: в настройках самой игры выберите язык English.
-        </p>
-      )}
-      {translated && usesMod && <ModGuide report={report} />}
-      {!translated && usesMod && (
-        <ModTerms
-          gameId={game.id}
-          report={report}
-          accepted={modAccepted}
-          onAccept={setModAccepted}
-        />
-      )}
-      {!translated && !usesMod && (
-        <p>
-          LDRUGT сохранит копии изменяемых файлов, поэтому оригинал можно будет вернуть одной кнопкой.
-          Переводит программа, а не человек: ошибки будут.
-        </p>
-      )}
-      {(!translated || usesMod) && <Hero gameId={game.id} hero={hero} />}
-      {!translated && usesMod && <div className="actions">{translate}</div>}
-      {model.state === "ready" && !modelError && !translated && (
-        <p>
-          {model.value.onGpu
-            ? "Перевод пойдёт на видеокарте."
-            : "Перевод пойдёт на процессоре: это в несколько раз дольше, чем на видеокарте NVIDIA."}
-        </p>
-      )}
-      {modelError && !withoutModel && (!translated || canRenew || lost === "translation") && (
-        <p className="problem" role="alert">
-          {modelError}
-        </p>
-      )}
-      {restored && (
-        <p role="status">
-          Оригинал возвращён.
-          {restored.leftAlone.length > 0 &&
-            ` Эти файлы изменились после установки перевода, скорее всего игра обновилась, поэтому LDRUGT их не тронул: ${restored.leftAlone.join(", ")}.`}
-          {restored.keptLoader &&
-            " Загрузчик модов BepInEx остался: в игре есть и другие моды, без него они не работают."}
-        </p>
-      )}
-      <div className="action-rows">
-        <ActionRow icon="edit" title="Редактор перевода" onClick={onEdit}>
-          Исправить строки, словарь и персонажей
-        </ActionRow>
-        {translated && usesMod && !update && !lost && (
-          <ActionRow
-            icon="refresh"
-            title="Обновить перевод"
-            disabled={pending}
-            onClick={() => run(() => startLocalization(game.id, true))}
-          >
-            Поставить мод заново после новой версии LDRUGT или смены модели. Старый машинный перевод
-            будет заменён, а непереведённые строки переведутся
-          </ActionRow>
+      <section className="localization" aria-label="Перевод">
+        {error && (
+          <p className="problem" role="alert">
+            {error}
+          </p>
         )}
-        {children}
-        {translated && (
-          <ActionRow icon="undo" title="Вернуть оригинал" disabled={pending} onClick={restore}>
-            Убрать перевод, файлы игры станут прежними
-          </ActionRow>
+        <Outcome job={job} translated={translated} usesMod={usesMod} />
+        <Verdict report={report} translated={translated} />
+        {update && <Updated blocked={update.blocked} />}
+        {canRedo && (
+          <p className="notice" role="status">
+            Вы очистили перевод этой игры. Нажмите «Русифицировать», и программа переведёт её с начала. До
+            этого в файлах игры остаётся прежний перевод.
+          </p>
         )}
-      </div>
-    </section>
+        {lost && (
+          <p className="notice" role="status">
+            {LOST[lost]}
+          </p>
+        )}
+        {waiting && (
+          <SharedPlan
+            shared={shared}
+            button={translated ? "Поставить загруженный перевод" : "Русифицировать"}
+            withoutModel={withoutModel}
+            usesMod={usesMod}
+          />
+        )}
+        {canFinish && (
+          <p>
+            В переводе другого игрока нет {count(untranslated, "строки", "строк", "строк")} вашей игры: они остались на
+            английском.{" "}
+            {modelError === null
+              ? "Нажмите «Перевести остальное», и их переведёт программа."
+              : "Чтобы программа перевела их сама, скачайте модель перевода."}
+          </p>
+        )}
+        {translated && replacesEnglish && (
+          <p>
+            Русский текст стоит на месте английского: в настройках самой игры выберите язык English.
+          </p>
+        )}
+        {translated && tiles}
+        {translated && rating}
+        {translated && usesMod && <ModGuide report={report} />}
+        {!translated && usesMod && (
+          <ModTerms
+            gameId={game.id}
+            report={report}
+            accepted={modAccepted}
+            onAccept={setModAccepted}
+          />
+        )}
+        {!translated && !usesMod && (
+          <p>
+            LDRUGT сохранит копии изменяемых файлов, поэтому оригинал можно будет вернуть одной кнопкой.
+            Переводит программа, а не человек: ошибки будут.
+          </p>
+        )}
+        {(!translated || usesMod) && <Hero gameId={game.id} hero={hero} />}
+        {!translated && usesMod && <div className="actions">{translate}</div>}
+        {model.state === "ready" && !modelError && !translated && (
+          <p>
+            {model.value.onGpu
+              ? "Перевод пойдёт на видеокарте."
+              : "Перевод пойдёт на процессоре: это в несколько раз дольше, чем на видеокарте NVIDIA."}
+          </p>
+        )}
+        {modelError && !withoutModel && (!translated || canRenew || canRedo || lost === "translation") && (
+          <p className="problem" role="alert">
+            {modelError}
+          </p>
+        )}
+        {restored && (
+          <p role="status">
+            Оригинал возвращён.
+            {restored.leftAlone.length > 0 &&
+              ` Эти файлы изменились после установки перевода, скорее всего игра обновилась, поэтому LDRUGT их не тронул: ${restored.leftAlone.join(", ")}.`}
+            {restored.keptLoader &&
+              " Загрузчик модов BepInEx остался: в игре есть и другие моды, без него они не работают."}
+          </p>
+        )}
+        {!translated && tiles}
+      </section>
+    </>
   );
 }
 
@@ -381,56 +416,60 @@ function Running({ title, usesMod, progress, onCancel, onEnough, children }: Run
     : ((progress && (usesMod ? MOD_STEPS : STEPS)[progress.state]) ?? "Начинаю");
   const canStopWaiting = usesMod && progress?.state === "translating" && progress.done > 0;
   return (
-    <section className="localization" aria-label="Перевод">
+    <>
       <GameBar
         title={title}
         status={<p role="status">{cancelling ? "Останавливаю…" : `${step}…`}</p>}
       />
-      <progress
-        aria-label={step}
-        max={counted ? progress.total : undefined}
-        value={counted ? progress.done : undefined}
-      />
-      {counted && (
-        <p>
-          {downloading
-            ? `${megabytes(progress.done)} из ${megabytes(progress.total)} МБ`
-            : `${progress.done.toLocaleString("ru")} из ${progress.total.toLocaleString("ru")} строк`}
-          {progress.secondsLeft !== null && `, осталось ${timeLeft(progress.secondsLeft)}`}
-        </p>
-      )}
-      {canStopWaiting && (
-        <p>
-          Можно не ждать конца: нажмите «Установить сейчас», и остальные строки переведутся прямо во
-          время игры. Доперевести их заранее можно и потом кнопкой «Обновить перевод».
-        </p>
-      )}
-      <div className="actions">
-        {canStopWaiting && (
-          <button
-            type="button"
-            disabled={enough || cancelling}
-            onClick={() => {
-              setEnough(true);
-              onEnough();
-            }}
-          >
-            Установить сейчас
-          </button>
-        )}
-        <button
-          type="button"
-          disabled={cancelling || progress?.state === "installing"}
-          onClick={() => {
-            setCancelling(true);
-            onCancel();
-          }}
-        >
-          Отменить перевод
-        </button>
-      </div>
-      <div className="action-rows">{children}</div>
-    </section>
+      <section className="localization" aria-label="Перевод">
+        <div className="card job">
+          <progress
+            aria-label={step}
+            max={counted ? progress.total : undefined}
+            value={counted ? progress.done : undefined}
+          />
+          {counted && (
+            <p>
+              {downloading
+                ? `${megabytes(progress.done)} из ${megabytes(progress.total)} МБ`
+                : `${progress.done.toLocaleString("ru")} из ${progress.total.toLocaleString("ru")} строк`}
+              {progress.secondsLeft !== null && `, осталось ${timeLeft(progress.secondsLeft)}`}
+            </p>
+          )}
+          {canStopWaiting && (
+            <p>
+              Можно не ждать конца: нажмите «Установить сейчас», и остальные строки переведутся прямо во
+              время игры. Доперевести их заранее можно и потом кнопкой «Обновить перевод».
+            </p>
+          )}
+          <div className="actions">
+            {canStopWaiting && (
+              <button
+                type="button"
+                disabled={enough || cancelling}
+                onClick={() => {
+                  setEnough(true);
+                  onEnough();
+                }}
+              >
+                Установить сейчас
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={cancelling || progress?.state === "installing"}
+              onClick={() => {
+                setCancelling(true);
+                onCancel();
+              }}
+            >
+              Отменить перевод
+            </button>
+          </div>
+        </div>
+        {children}
+      </section>
+    </>
   );
 }
 

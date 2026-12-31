@@ -13,7 +13,7 @@ import {
 } from "../sharingApi";
 import { useAction } from "../useAction";
 import { day, lines } from "../words";
-import { ActionRow } from "./ActionRow";
+import { ActionTile } from "./ActionTile";
 
 interface Props {
   game: Game;
@@ -29,7 +29,7 @@ export function Sharing({ game, sharing, onChanged }: Props) {
   const { pending, error, run } = useAction();
 
   return (
-    <section aria-label="Обмен переводом">
+    <>
       {shared && <SharedInfo shared={shared} />}
       {publication && (
         <p>
@@ -40,7 +40,7 @@ export function Sharing({ game, sharing, onChanged }: Props) {
       {!open && (
         <>
           {canShare && (
-            <ActionRow
+            <ActionTile
               icon="share"
               title="Поделиться переводом"
               onClick={() => {
@@ -48,36 +48,36 @@ export function Sharing({ game, sharing, onChanged }: Props) {
                 setNote(null);
               }}
             >
-              Файлом другу или в каталог для всех. Без вашего нажатия ничего не отправляется
-            </ActionRow>
+              Файлом или в каталоге
+            </ActionTile>
           )}
-          <ActionRow
+          <ActionTile
             icon="download"
-            title="Загрузить из файла"
+            title="Загрузить перевод"
             disabled={pending}
             onClick={() => run(() => importTranslation(game.id), (got) => got && onChanged())}
           >
-            Если друг прислал вам файл перевода этой игры
-          </ActionRow>
+            Файл, который прислал друг
+          </ActionTile>
           {shared && (
-            <ActionRow
+            <ActionTile
               icon="undo"
               title="Убрать загруженный перевод"
               disabled={pending}
               onClick={() => run(() => forgetTranslation(game.id), onChanged)}
             >
-              Перевод другого игрока больше не будет использоваться
-            </ActionRow>
+              Перевод другого игрока
+            </ActionTile>
           )}
           {publication && (
-            <ActionRow
+            <ActionTile
               icon="undo"
               title="Убрать из каталога"
               disabled={pending}
               onClick={() => run(() => unpublishTranslation(publication.catalogId), onChanged)}
             >
-              Другие игроки перестанут видеть ваш перевод
-            </ActionRow>
+              Другие больше не увидят ваш перевод
+            </ActionTile>
           )}
         </>
       )}
@@ -106,7 +106,7 @@ export function Sharing({ game, sharing, onChanged }: Props) {
           {error}
         </p>
       )}
-    </section>
+    </>
   );
 }
 

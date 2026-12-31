@@ -37,8 +37,11 @@ export function StatusBar({ onPick, onOpen, onModels }: Props) {
       {job && <JobLine job={job} onOpen={() => onOpen(job.gameId)} />}
       <div>
         {models && (
-          <button type="button" onClick={onModels}>
-            <Icon name="chip" />
+          <button
+            type="button"
+            className={models.usesSmart || models.fast.error === null ? "plain ready" : "plain"}
+            onClick={onModels}
+          >
             {describe(models)}
           </button>
         )}
@@ -51,7 +54,7 @@ function JobLine({ job, onOpen }: { job: RunningJob; onOpen: () => void }) {
   const { title, progress } = job;
   const translating = progress?.state === "translating" && progress.total > 0;
   return (
-    <button type="button" className="job-line" title="Открыть игру" onClick={onOpen}>
+    <button type="button" className="plain job-line" title="Открыть игру" onClick={onOpen}>
       <span className="job-title">
         {translating ? "Перевожу" : "Готовлю перевод"}
         {title && `: ${title}`}

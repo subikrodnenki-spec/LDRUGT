@@ -57,7 +57,7 @@ export function EditorPage({ id, onBack }: { id: string; onBack: () => void }) {
     );
   }
 
-  const { game, report } = opened.value;
+  const { game, report, cleared } = opened.value;
   const running = [retranslation, installation].find((job) => job?.kind === "running");
   const busy = pending || running !== undefined;
   const retranslate = (strings: string[]) => run(() => retranslateStrings(id, strings));
@@ -76,7 +76,7 @@ export function EditorPage({ id, onBack }: { id: string; onBack: () => void }) {
           <button type="button" onClick={onBack}>
             К игре
           </button>
-          {game.translatedAt && (
+          {game.translatedAt && !cleared && (
             <button
               type="button"
               className={touched ? "primary" : undefined}
@@ -131,7 +131,7 @@ export function EditorPage({ id, onBack }: { id: string; onBack: () => void }) {
         </p>
       )}
 
-      <nav className="editor-tabs" aria-label="Редактор">
+      <nav className="switch" aria-label="Редактор">
         {TABS.map(({ name, title }) => (
           <button
             key={name}

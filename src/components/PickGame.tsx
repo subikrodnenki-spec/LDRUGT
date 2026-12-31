@@ -18,11 +18,11 @@ export function PickGame({ onPick }: { onPick: (path: string) => void }) {
     <>
       <button type="button" onClick={pick(pickGameFolder)}>
         <Icon name="folder" />
-        Выбрать папку
+        Папка
       </button>
       <button type="button" onClick={pick(pickGameExe)}>
         <Icon name="file" />
-        Выбрать .exe
+        Файл .exe
       </button>
       {error && (
         <p className="problem" role="alert">

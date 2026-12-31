@@ -6,7 +6,7 @@ export function FontReport({ gameId }: { gameId: string }) {
   const fonts = useLoaded(() => getGameFonts(gameId));
   if (fonts.state === "loading") return null;
   return (
-    <section aria-labelledby="fonts-title">
+    <section className="card" aria-labelledby="fonts-title">
       <h2 id="fonts-title">Шрифты</h2>
       {fonts.state === "failed" ? (
         <p className="problem" role="alert">

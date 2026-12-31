@@ -7,6 +7,7 @@ use std::io::Read;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use ugt_core::GameId;
 use ugt_database::{Database, Entry};
 use ugt_translation::check_human;
 
@@ -92,7 +93,7 @@ pub fn import_memory(database: &Database, path: &Path) -> Result<Imported, Edito
 }
 
 /// Исправляет запись памяти и строки игр, которые взяли из неё перевод.
-pub fn edit_memory(database: &Database, id: &str, text: &str) -> Result<(), EditorError> {
+pub fn edit_memory(database: &Database, id: &str, text: &str) -> Result<Vec<GameId>, EditorError> {
     let source = database.memory_row(id)?.source;
     check_human(&source, text).map_err(EditorError::Broken)?;
     Ok(database.edit_memory(id, text)?)

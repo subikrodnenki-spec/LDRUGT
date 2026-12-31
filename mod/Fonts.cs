@@ -58,6 +58,11 @@ namespace Ugt
             if (font == null || IsPrepared(font)) return false;
             prepared[font] = null;
             if (Letters.IsSpare(font)) return false;
+            if (Narrow.Fix(font))
+            {
+                log.LogInfo("Русские буквы есть: " + font.name);
+                return true;
+            }
             var hasLetters = HasLetters(font);
             if (hasLetters && !IsWide(font))
             {
@@ -89,7 +94,7 @@ namespace Ugt
             var changed = Prepare(font);
             if (!changed && stripped.ContainsKey(font) && IsWide(font)) changed = Strip(font);
             foreach (var next in List(Reflect.Member(font, "fallbackFontAssetTable")))
-                if (next != font && IsWide(next)) changed |= Strip(next);
+                if (next != font && IsWide(next)) changed |= Narrow.Fix(next) || Strip(next);
             if (changed) text.SetAllDirty();
             return changed;
         }
@@ -163,7 +168,10 @@ namespace Ugt
             var candidates = List(Reflect.Member(font, "fallbackFontAssetTable"));
             if (common != null) candidates.AddRange(List(common.GetValue(null, null)));
             foreach (var next in candidates)
-                if (next != font && !Letters.IsSpare(next) && HasLetters(next) && !IsWide(next)) return true;
+            {
+                if (next == font || Letters.IsSpare(next) || !HasLetters(next)) continue;
+                if (!IsWide(next) || Narrow.Fix(next)) return true;
+            }
             return false;
         }
 

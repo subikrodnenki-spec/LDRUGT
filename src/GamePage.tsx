@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { getGameDetails, getJobProgress } from "./api";
+import { ActionTiles } from "./components/ActionTile";
 import { FontReport } from "./components/FontReport";
 import { GameBar } from "./components/GameBar";
 import { GameFacts } from "./components/GameFacts";
@@ -54,7 +55,7 @@ function Details({ id, onEdit, onChanged }: Props) {
       </p>
     );
   }
-  const { game, report, hero, sharing, ownCover, untranslated, jobBefore } = details.value;
+  const { game, report, hero, sharing, ownCover, untranslated, cleared, jobBefore } = details.value;
   const { shared } = sharing;
   // Оценивают то, что видели в игре: перевод из каталога должен уже стоять.
   const rated =
@@ -66,8 +67,13 @@ function Details({ id, onEdit, onChanged }: Props) {
         <div className="game-main">
           {report.support.mode === "none" ? (
             <>
-              <GameBar title={game.title} status={<Verdict report={report} translated={false} />} />
-              <ReportProblem gameId={game.id} />
+              <GameBar title={game.title} status={null} />
+              <section className="localization" aria-label="Перевод">
+                <Verdict report={report} translated={false} />
+                <ActionTiles>
+                  <ReportProblem gameId={game.id} />
+                </ActionTiles>
+              </section>
             </>
           ) : (
             <Localization
@@ -76,13 +82,13 @@ function Details({ id, onEdit, onChanged }: Props) {
               hero={hero}
               shared={shared}
               untranslated={untranslated}
+              cleared={cleared ?? false}
               jobBefore={jobBefore}
               rating={rated && <Rating entry={rated} />}
               onChanged={onChanged}
               onEdit={onEdit}
             >
               <Sharing game={game} sharing={sharing} onChanged={onChanged} />
-              <ReportProblem gameId={game.id} />
             </Localization>
           )}
         </div>

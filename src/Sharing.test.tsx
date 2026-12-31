@@ -121,7 +121,7 @@ test("чужой перевод из файла ставится и без мо�
   expect((await button("Русифицировать")).disabled).toBe(true);
   expect(screen.queryByRole("button", { name: "Поделиться переводом" })).toBeNull();
 
-  fireEvent.click(await button("Загрузить из файла"));
+  fireEvent.click(await button("Загрузить перевод"));
   expect(await screen.findByText(/В нём есть 8 из 10 строк вашей игры/)).toBeTruthy();
   expect(await screen.findByText(/останутся на английском/)).toBeTruthy();
   expect(screen.getByText("Имена <b>оставлены</b>"), "пояснение показано как текст").toBeTruthy();

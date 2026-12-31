@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = "x86_64-pc-windows-msvc"
 NAMES = ("license", "licence", "copying", "notice", "unlicense", "ofl")
-NPM = ("@fontsource-variable/golos-text", "@tauri-apps/api", "react", "react-dom", "scheduler")
+NPM = ("@fontsource-variable/inter", "@tauri-apps/api", "react", "react-dom", "scheduler")
 
 
 def texts(folder, nested):

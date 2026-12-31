@@ -58,10 +58,10 @@ function Shown({ game, isUpdated, onOpen }: ShownProps) {
         ) : (
           <h2>{game.title}</h2>
         )}
-        <p>
+        <p className={isUpdated ? undefined : "ready"}>
           {isUpdated
             ? "Вышло обновление игры, и новых строк в переводе ещё нет."
-            : `Игра на русском с ${game.translatedAt && day(game.translatedAt)}`}
+            : `На русском с ${game.translatedAt && day(game.translatedAt)}`}
         </p>
         <div className="actions">
           {isUpdated && (
@@ -89,7 +89,7 @@ function Shown({ game, isUpdated, onOpen }: ShownProps) {
             <PlayIcon />
             Играть
           </button>
-          <button type="button" onClick={() => onOpen(game.id)}>
+          <button type="button" className="glass" onClick={() => onOpen(game.id)}>
             Открыть
           </button>
         </div>

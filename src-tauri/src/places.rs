@@ -81,11 +81,23 @@ pub fn present(
     database: &Database,
     places: impl FnOnce() -> Vec<Place>,
 ) -> Result<Vec<Game>, StorageError> {
-    let mut games = database.list_games()?;
+    let mut games = known(database)?;
     if games.iter().any(|game| is_gone(database, game)) {
         follow_moved(database, &places())?;
-        games = database.list_games()?;
+        games = known(database)?;
         games.retain(|game| !is_gone(database, game));
+    }
+    Ok(games)
+}
+
+/// Все игры из базы. Та, перевод которой очистили, переведённой не считается,
+/// даже если убрать его из файлов ещё не вышло.
+pub fn known(database: &Database) -> Result<Vec<Game>, StorageError> {
+    let mut games = database.list_games()?;
+    for game in &mut games {
+        if game.translated_at.is_some() && database.is_cleared(game.id)? {
+            game.translated_at = None;
+        }
     }
     Ok(games)
 }
@@ -258,6 +270,21 @@ mod tests {
             .save_installation(&version, &job, &backup)
             .expect("установка записана");
         (database, game)
+    }
+
+    #[test]
+    fn game_with_a_cleared_translation_is_not_shown_as_translated() {
+        let dir = tempfile::tempdir().expect("временная папка");
+        let (database, game) = translated(dir.path());
+        let is_shown = || {
+            let games = present(&database, Vec::new).expect("список читается");
+            games[0].translated_at.is_some()
+        };
+        assert!(is_shown());
+        database.clear_memory(Some(game.id)).expect("стирается");
+        assert!(!is_shown());
+        database.forget_cleared(game.id).expect("записывается");
+        assert!(is_shown(), "игру перевели заново");
     }
 
     #[test]

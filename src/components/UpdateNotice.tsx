@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   getUpdate,
@@ -7,6 +7,7 @@ import {
   postponeUpdate,
   type Update,
 } from "../updateApi";
+import { Dialog } from "./Dialog";
 
 /** Как часто открытая программа проверяет, не вышла ли новая версия, мс. */
 const PAUSE = 60 * 60 * 1000;
@@ -28,13 +29,11 @@ export function UpdateNotice() {
 
 /** Окно «Вышло обновление». */
 export function UpdateDialog({ update, onClose }: { update: Update; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [part, setPart] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const isInstalling = part !== null;
 
   useEffect(() => {
-    dialog.current?.showModal();
     const subscription = onUpdateProgress(setPart);
     return () => {
       subscription.then((unsubscribe) => unsubscribe()).catch(() => {});
@@ -56,16 +55,7 @@ export function UpdateDialog({ update, onClose }: { update: Update; onClose: () 
   };
 
   return (
-    <dialog
-      data-tauri-drag-region
-      ref={dialog}
-      className="update"
-      aria-labelledby="update-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        later();
-      }}
-    >
+    <Dialog titleId="update-title" className="update" onCancel={later}>
       <h2 id="update-title">Вышло обновление</h2>
       <p>
         LDRUGT {update.version}, скачать нужно {megabytes(update.sizeBytes)} МБ. Переводы и
@@ -96,7 +86,7 @@ export function UpdateDialog({ update, onClose }: { update: Update; onClose: () 
           {error}
         </p>
       )}
-    </dialog>
+    </Dialog>
   );
 }
 

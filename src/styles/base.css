@@ -4,23 +4,34 @@
   --frame: #141a22;
   --page: #1a212b;
   --field: #232d39;
-  --raised: #283441;
-  --raised-hover: #324050;
+  --raised: #2d3a48;
+  --raised-hover: #384858;
+  /* Тонкий светлый край: матовая кнопка отделяется от фона без теней. */
+  --ring: inset 0 0 0 1px rgb(255 255 255 / 5.5%);
   --line: #2a3542;
   --text: #e7edf3;
   --muted: #9db0c1;
   --faint: #55657a;
   --accent: #5bb8f2;
   --on-accent: #0b1a26;
-  --play: #4c861b;
+  /* Столбики графиков: на полтона темнее, чтобы не спорили с кнопками. */
+  --bar: #3f9ad6;
+  --play: #8ccc3f;
+  --on-play: #101b05;
   --working: #9ed15a;
   --news: #f0b45a;
   --problem: #ff9c8f;
+  --danger: #4a2a2c;
+  --on-danger: #ffa195;
   --star: #f0c04c;
-  --corner: 4px;
+  /* Скругления: у мелочей, у кнопок и полей, у карточек. */
+  --corner-small: 10px;
+  --corner: 14px;
+  --corner-card: 18px;
+  --corner-cover: 12px;
 
   color-scheme: dark;
-  font-family: "Golos Text Variable", "Segoe UI", sans-serif;
+  font-family: "Inter Variable", "Segoe UI", sans-serif;
   font-size: 16px;
   line-height: 1.5;
   color: var(--text);
@@ -57,31 +68,44 @@ h2 {
 }
 
 h1 {
-  font-size: 1.75rem;
+  font-size: 2.125rem;
   font-weight: 700;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.026em;
 }
 
 h2 {
-  font-size: 1.25rem;
+  font-size: 1.375rem;
   font-weight: 650;
+  letter-spacing: -0.018em;
 }
 
 button {
   display: inline-flex;
-  gap: 0.55rem;
+  gap: 0.6rem;
   align-items: center;
   justify-content: center;
-  min-height: 2.5rem;
-  padding: 0.4rem 1.1rem;
+  min-height: 2.875rem;
+  padding: 0.5rem 1.35rem;
   border: 0;
   border-radius: var(--corner);
   background: var(--raised);
+  box-shadow: var(--ring);
   color: var(--text);
   font: inherit;
   font-size: 0.9375rem;
   font-weight: 600;
+  letter-spacing: -0.006em;
   cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition: background-color 0.12s, scale 0.12s;
+  }
+
+  button:active:enabled {
+    scale: 0.98;
+  }
 }
 
 button:hover:enabled {
@@ -90,6 +114,7 @@ button:hover:enabled {
 
 button.primary {
   background: var(--accent);
+  box-shadow: none;
   color: var(--on-accent);
 }
 
@@ -99,11 +124,23 @@ button.primary:hover:enabled {
 
 button.play {
   background: var(--play);
-  color: #fff;
+  box-shadow: none;
+  color: var(--on-play);
 }
 
 button.play:hover:enabled {
-  background: #569620;
+  background: #9cdb50;
+}
+
+/* Удаление, которое нельзя отменить. */
+button.danger {
+  background: var(--danger);
+  box-shadow: none;
+  color: var(--on-danger);
+}
+
+button.danger:hover:enabled {
+  background: #5c3234;
 }
 
 /* Второстепенное действие: не спорит с главным. */
@@ -111,6 +148,7 @@ button.quiet {
   min-height: 0;
   padding: 0.25rem 0;
   background: none;
+  box-shadow: none;
   color: var(--accent);
   font-weight: 500;
 }
@@ -133,9 +171,9 @@ button:disabled {
 input:not([type="checkbox"], [type="radio"]),
 select,
 textarea {
-  min-height: 2.5rem;
-  padding: 0.45rem 0.85rem;
-  border: 1px solid transparent;
+  min-height: 2.875rem;
+  padding: 0.5rem 1.1rem;
+  border: 1px solid rgb(255 255 255 / 5.5%);
   border-radius: var(--corner);
   background: var(--field);
   color: var(--text);
@@ -143,23 +181,70 @@ textarea {
   font-size: 0.9375rem;
 }
 
+/* Своя стрелка: у Windows она прижата к краю. */
+select {
+  padding-right: 2.5rem;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-position:
+    right 1.35rem center,
+    right 1.05rem center;
+  background-repeat: no-repeat;
+  background-size: 0.3rem 0.3rem;
+  cursor: pointer;
+}
+
 ::placeholder {
   color: var(--muted);
-  opacity: 0.8;
+  opacity: 1;
 }
 
 input[type="checkbox"] {
-  width: 1.125rem;
-  height: 1.125rem;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
   margin: 0;
-  accent-color: var(--accent);
+  border-radius: 0.4rem;
+  appearance: none;
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 18%);
+  cursor: pointer;
+}
+
+input[type="checkbox"]:hover:enabled {
+  background: var(--raised-hover);
+}
+
+input[type="checkbox"]:checked {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+/* Галочка: угол из двух сторон рамки. */
+input[type="checkbox"]:checked::before {
+  width: 0.32rem;
+  height: 0.62rem;
+  margin-top: -0.12rem;
+  border: solid var(--on-accent);
+  border-width: 0 0.15rem 0.15rem 0;
+  content: "";
+  rotate: 45deg;
+}
+
+input[type="checkbox"]:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 progress {
   width: min(100%, 32rem);
-  height: 0.375rem;
+  height: 0.5rem;
   border: 0;
-  border-radius: 2px;
+  border-radius: 1rem;
   overflow: hidden;
   appearance: none;
   background: var(--field);
@@ -170,6 +255,7 @@ progress::-webkit-progress-bar {
 }
 
 progress::-webkit-progress-value {
+  border-radius: 1rem;
   background: var(--accent);
 }
 
@@ -231,7 +317,7 @@ summary:hover {
 .search .icon {
   position: absolute;
   top: calc(50% - 0.55rem);
-  left: 0.8rem;
+  left: 1.1rem;
   width: 1.1rem;
   height: 1.1rem;
   color: var(--muted);
@@ -240,7 +326,7 @@ summary:hover {
 
 .search input:not([type="checkbox"], [type="radio"]) {
   width: 100%;
-  padding-left: 2.5rem;
+  padding-left: 2.85rem;
 }
 
 .actions,
@@ -272,10 +358,100 @@ summary:hover {
   user-select: text;
 }
 
+/* Карточка: ровная плашка чуть светлее страницы. */
+.card {
+  border-radius: var(--corner-card);
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 3.5%);
+}
+
+/* Зелёная точка: всё готово. */
+.ready {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.ready::before {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--working);
+  box-shadow: 0 0 0.75rem 1px rgb(158 209 90 / 55%);
+  content: "";
+}
+
+/* Цветной значок: цвет подсказывает, о чём кнопка. */
+.badge {
+  --tint: var(--accent);
+
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: var(--corner);
+  background: color-mix(in srgb, var(--tint) 17%, transparent);
+  color: var(--tint);
+}
+
+.badge .icon {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.badge-flag {
+  --tint: #f0b45a;
+}
+
+.badge-undo,
+.badge-trash {
+  --tint: var(--problem);
+}
+
+/* Переключатель: выбран всегда один вариант. */
+.switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem;
+  justify-self: start;
+  padding: 0.25rem;
+  border-radius: var(--corner);
+  background: var(--field);
+  box-shadow: var(--ring);
+}
+
+.switch button {
+  min-height: 2.375rem;
+  padding: 0 1rem;
+  border-radius: var(--corner-small);
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.switch button span {
+  font-weight: 500;
+  opacity: 0.8;
+}
+
+.switch button:hover:enabled {
+  background: rgb(255 255 255 / 5%);
+  color: var(--text);
+}
+
+.switch button:is([aria-pressed="true"], [aria-current]),
+.switch button:is([aria-pressed="true"], [aria-current]):hover:enabled {
+  background: var(--text);
+  color: var(--frame);
+}
+
 /* Важное сообщение посреди обычного текста. */
 .page .notice {
   max-width: none;
-  padding: 0.85rem 1.1rem;
+  padding: 1rem 1.25rem;
   border-radius: var(--corner);
   background: var(--raised);
   color: var(--text);

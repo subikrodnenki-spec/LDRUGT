@@ -25,10 +25,11 @@ import { count, day, lines } from "./words";
 interface PageProps {
   onOpen: (id: string) => void;
   onInbox: () => void;
+  onStatistics: () => void;
 }
 
 /** Переводы, которыми поделились игроки. */
-export function CatalogPage({ onOpen, onInbox }: PageProps) {
+export function CatalogPage({ onOpen, onInbox, onStatistics }: PageProps) {
   const [search, setSearch] = useKept("search", "");
   const [offset, setOffset] = useKept("offset", 0);
   /** Перевод, который сейчас скачивается. */
@@ -81,9 +82,14 @@ export function CatalogPage({ onOpen, onInbox }: PageProps) {
         </div>
         <div className="tools">
           {typeof page?.reports === "number" && (
-            <button type="button" onClick={onInbox}>
-              Жалобы игроков: {page.reports.toLocaleString("ru")}
-            </button>
+            <>
+              <button type="button" onClick={onStatistics}>
+                Статистика
+              </button>
+              <button type="button" onClick={onInbox}>
+                Жалобы игроков: {page.reports.toLocaleString("ru")}
+              </button>
+            </>
           )}
           <SearchField
             label="Поиск игры"

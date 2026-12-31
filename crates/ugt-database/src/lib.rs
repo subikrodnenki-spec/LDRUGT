@@ -8,6 +8,7 @@ mod localization;
 mod memory;
 mod migrations;
 mod review;
+mod search;
 mod settings;
 mod shared;
 mod versions;
@@ -16,14 +17,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use thiserror::Error;
 
 pub use glossary::TermRow;
-pub use memory::{Entry, MemoryRow, Similar};
+pub use memory::{Entry, MemoryGame, MemoryRow, Similar};
 pub use review::{Change, Counts, Filter, Show, Step, StringRow};
+pub use search::{MemoryCounts, MemoryFilter};
 pub use shared::{HASH_LENGTH, Publication, SharedPackage, SharedString, source_hash};
 
 /// Часть длинного списка.
@@ -101,15 +102,7 @@ impl Database {
 
     fn prepare(mut connection: Connection) -> Result<Self, DatabaseError> {
         connection.busy_timeout(Duration::from_secs(5))?;
-        connection.create_scalar_function(
-            "folded",
-            1,
-            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-            |context| {
-                let text: Option<String> = context.get(0)?;
-                Ok(text.map(|text| review::fold(&text)))
-            },
-        )?;
+        search::register(&connection)?;
         let version: i64 = connection
             .query_row("SELECT user_version FROM pragma_user_version", [], |row| {
                 row.get(0)

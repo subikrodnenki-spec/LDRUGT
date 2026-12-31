@@ -26,7 +26,7 @@ Invoke-Compiler '/define:FONT', "/out:$font", "/reference:$unity", "$mod\Refs.cs
 Invoke-Compiler '/define:TMP', "/out:$tmp", "/reference:$unity", "$mod\Refs.cs"
 Invoke-Compiler '/define:BEPINEX', "/out:$loader", "/reference:$unity", "$mod\Refs.cs"
 Invoke-Compiler "/out:$mod\UgtText.dll", "/reference:$unity", "/reference:$tmp", "/reference:$loader", "/reference:$font", "/reference:$translator",
-    "$mod\UgtText.cs", "$mod\Swaps.cs", "$mod\Fonts.cs", "$mod\Letters.cs", "$mod\Spacing.cs", "$mod\Fitting.cs", "$mod\Reflect.cs",
+    "$mod\UgtText.cs", "$mod\Swaps.cs", "$mod\Fonts.cs", "$mod\Letters.cs", "$mod\Narrow.cs", "$mod\Spacing.cs", "$mod\Fitting.cs", "$mod\Reflect.cs",
     "$mod\Watcher.cs", "$mod\Ahead.cs", "$mod\Label.cs", "$mod\Original.cs", "$mod\Members.cs", "$mod\Cyrillic.cs"
 
 $cpp = "$mod\il2cpp"; $stub = "$cpp\Refs.cs"
@@ -41,7 +41,7 @@ Invoke-Compiler '/define:UNITY', "/out:$unity", "/reference:$interop", "/referen
 Invoke-Compiler '/define:CORE', "/out:$core", $stub
 Invoke-Compiler '/define:LOADER', "/out:$loader", "/reference:$core", "/reference:$interop", $stub
 Invoke-Compiler '/define:IL2CPP', "/out:$cpp\UgtText.dll", "/reference:$unity", "/reference:$system", "/reference:$interop", "/reference:$core", "/reference:$loader", "/reference:$translator",
-    "$cpp\UgtText.cs", "$cpp\Fonts.cs", "$mod\Letters.cs", "$mod\Watcher.cs", "$mod\Ahead.cs", "$mod\Label.cs", "$mod\Original.cs", "$mod\Members.cs", "$mod\Cyrillic.cs"
+    "$cpp\UgtText.cs", "$cpp\Fonts.cs", "$mod\Letters.cs", "$mod\Narrow.cs", "$mod\Watcher.cs", "$mod\Ahead.cs", "$mod\Label.cs", "$mod\Original.cs", "$mod\Members.cs", "$mod\Cyrillic.cs"
 $preloader = "$out\BepInEx.Preloader.Core.dll"
 Invoke-Compiler '/define:PRELOADER', "/out:$preloader", "/reference:$core", $stub
 Invoke-Compiler '/unsafe', "/out:$cpp\UgtX86.dll", "/reference:$interop", "/reference:$core", "/reference:$preloader", "$cpp\ShortFields.cs"

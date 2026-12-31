@@ -5,7 +5,9 @@ use ugt_core::{
     ScanReport, SourceString, StorageError, StoredTranslation, StringId, Support, Term, TextFormat,
     TextResource, VersionId,
 };
-use ugt_database::{Counts, Database, Entry, Filter, Show, StringRow};
+use ugt_database::{
+    Counts, Database, Entry, Filter, MemoryFilter, MemoryRow, SharedPackage, Show, StringRow,
+};
 
 const FILE: &str = "data/Items.json";
 
@@ -72,7 +74,21 @@ fn mine(text: &str) -> StoredTranslation {
     }
 }
 
+fn searched(search: &str) -> MemoryFilter {
+    MemoryFilter {
+        search: search.to_owned(),
+        ..MemoryFilter::default()
+    }
+}
+
 impl World {
+    fn find(&self, search: &str) -> Vec<MemoryRow> {
+        self.database
+            .search_memory(&searched(search), 0, 10)
+            .expect("память читается")
+            .rows
+    }
+
     /// Игра с двумя переведёнными строками и одной без перевода.
     fn new() -> Self {
         let database = Database::open_in_memory().expect("база создаётся");
@@ -302,19 +318,15 @@ fn strings_of_another_game_cannot_be_changed() {
 #[test]
 fn memory_is_edited_and_deleted_together_with_the_game() {
     let world = World::new();
-    let find = |search: &str| {
-        world
-            .database
-            .search_memory(search, false, 0, 10)
-            .expect("память читается")
-            .rows
-    };
+    let find = |search: &str| world.find(search);
     let id = find("микстура")[0].id.clone();
     world
         .database
         .edit_memory(&id, "Зелье")
         .expect("правка сохраняется");
     assert_eq!(world.row("1").translation.as_deref(), Some("Зелье"));
+    assert!(find("микстура").is_empty(), "прежний вариант только мешает");
+    assert_eq!(find("potion").len(), 1);
     assert_eq!(world.undo().as_deref(), Some("правка в памяти переводов"));
 
     let id = find("микстура")[0].id.clone();
@@ -322,6 +334,231 @@ fn memory_is_edited_and_deleted_together_with_the_game() {
     assert!(find("микстура").is_empty());
     assert_eq!(world.row("1").translation, None);
     assert_eq!(world.recall(&source("1", "Potion")), None);
+}
+
+#[test]
+fn phrase_edited_in_memory_changes_everywhere_in_the_game() {
+    let world = World::new();
+    let strings = ["10", "11", "12"].map(|key| source(key, "Potion"));
+    world
+        .database
+        .save_strings(&world.version, &strings)
+        .expect("строки сохраняются");
+    let translations: Vec<_> = strings
+        .iter()
+        .zip(["Микстура", "Настойка", "Снадобье"])
+        .map(|(string, text)| (string, stored(text, Some("модель"))))
+        .collect();
+    world
+        .database
+        .save_translations(world.game, &world.version, &translations)
+        .expect("переводы сохраняются");
+    world.change("12", mine("Отвар"));
+    let id = world.find("микстура")[0].id.clone();
+    let games = world.database.edit_memory(&id, "Зелье");
+    assert_eq!(games.expect("правка сохраняется"), [world.game]);
+    let text = |key| world.row(key).translation;
+    for key in ["1", "10", "11"] {
+        assert_eq!(text(key).as_deref(), Some("Зелье"), "{key}");
+        let recalled = world.recall(&source(key, "Potion")).expect("есть");
+        assert_eq!(recalled.0, "Зелье", "{key}: это же попадёт в игру");
+    }
+    assert_eq!(text("12").as_deref(), Some("Отвар"), "так решил человек");
+    assert_eq!(text("2").as_deref(), Some("Ёмкий меч"));
+    assert_eq!(world.undo().as_deref(), Some("правка в памяти переводов"));
+    assert_eq!(text("11").as_deref(), Some("Настойка"));
+}
+
+#[test]
+fn last_edit_wins_in_a_game_with_the_mod() {
+    let world = World::new();
+    let mut newer = report("C:\\Игра", "2");
+    newer.support = Support::Plugin;
+    let version = world
+        .database
+        .save_version(world.game, &newer)
+        .expect("сборка сохраняется");
+    let strings = ["1", "2"].map(|key| source(key, "Potion"));
+    world
+        .database
+        .save_strings(&version, &strings)
+        .expect("строки сохраняются");
+    let translations = [
+        (&strings[0], mine("Отвар")),
+        (&strings[1], stored("Настойка", Some("модель"))),
+    ];
+    world
+        .database
+        .save_translations(world.game, &version, &translations)
+        .expect("переводы сохраняются");
+    let id = world.find("настойка")[0].id.clone();
+    let games = world.database.edit_memory(&id, "Зелье");
+    assert_eq!(games.expect("правка сохраняется"), [world.game]);
+    for string in &strings {
+        let recalled = world.recall(string).expect("перевод есть");
+        assert_eq!(recalled.0, "Зелье");
+    }
+}
+
+#[test]
+fn same_phrase_is_one_line_in_the_memory() {
+    let world = World::new();
+    let mut newer = report("C:\\Игра", "2");
+    newer.support = Support::Plugin;
+    let version = world
+        .database
+        .save_version(world.game, &newer)
+        .expect("сборка сохраняется");
+    // Первая строка была и раньше, вторая повторяет третью и перевода не ждёт.
+    let strings = ["3", "4"].map(|key| source(key, "Potion"));
+    world
+        .database
+        .save_strings(&version, &strings)
+        .expect("строки сохраняются");
+    let translations = [(&strings[0], stored("Настойка", Some("модель")))];
+    world
+        .database
+        .save_translations(world.game, &version, &translations)
+        .expect("переводы сохраняются");
+    for text in ["Зелье", "Отвар", "Отвар", "Зелье"] {
+        let id = world.find("potion")[0].id.clone();
+        world
+            .database
+            .edit_memory(&id, text)
+            .expect("правка сохраняется");
+        let found = world.find("potion");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].translation, text);
+        assert_eq!(found[0].status, Some(ReviewStatus::Reviewed));
+    }
+    let id = world.find("potion")[0].id.clone();
+    world.database.delete_memory(&id).expect("запись удаляется");
+    assert!(world.find("potion").is_empty(), "старое не всплывает");
+    assert_eq!(world.recall(&strings[0]), None);
+}
+
+#[test]
+fn cleared_memory_forgets_one_game_or_everything() {
+    let world = World::new();
+    world.change("1", mine("Зелье"));
+    let entry = Entry {
+        source: "Door".to_owned(),
+        translation: "Дверь".to_owned(),
+        context: None,
+        reviewed: true,
+    };
+    world
+        .database
+        .import_memory(&[entry])
+        .expect("память пишется");
+    let counts = |game| {
+        let counts = world.database.count_memory(game).expect("память читается");
+        (counts.total, counts.mine)
+    };
+    assert_eq!((counts(None), counts(Some(world.game))), ((3, 1), (2, 1)));
+    let other = world
+        .database
+        .add_game(&report("C:\\Другая", "9"))
+        .expect("игра добавляется")
+        .id;
+    let package = SharedPackage {
+        sha256: "0".repeat(64),
+        manifest: "{}".to_owned(),
+        catalog_id: None,
+        fits: None,
+        imported_at: String::new(),
+    };
+    world
+        .database
+        .save_shared_package(world.game, &package, &[])
+        .expect("чужой перевод пишется");
+    let has_shared = || {
+        let shared = world.database.shared_package(world.game);
+        shared.expect("читается").is_some()
+    };
+    world.database.clear_memory(Some(other)).expect("стирается");
+    assert_eq!(counts(Some(world.game)), (2, 1), "чужое не тронуто");
+    assert!(has_shared());
+
+    world
+        .database
+        .clear_memory(Some(world.game))
+        .expect("стирается");
+    assert_eq!((counts(None), counts(Some(world.game))), ((1, 0), (0, 0)));
+    assert!(!has_shared(), "загруженный перевод тоже стёрт");
+    assert_eq!(world.row("1").translation, None);
+    assert_eq!(world.recall(&source("1", "Potion")), None);
+    assert_eq!(world.undo(), None, "отменять уже нечего");
+    let is_cleared = || world.database.is_cleared(world.game).expect("читается");
+    assert!(is_cleared());
+    world
+        .database
+        .forget_cleared(world.game)
+        .expect("записывается");
+    assert!(!is_cleared());
+
+    world.database.clear_memory(None).expect("стирается");
+    assert_eq!(counts(None), (0, 0));
+    assert!(is_cleared());
+}
+
+#[test]
+fn entry_of_an_old_build_still_changes_the_phrase() {
+    let world = World::new();
+    let id = world.find("микстура")[0].id.clone();
+    let mut newer = report("C:\\Игра", "2");
+    newer.title = "Игра".to_owned();
+    let version = world
+        .database
+        .save_version(world.game, &newer)
+        .expect("сборка сохраняется");
+    let moved = source("100", "Potion");
+    world
+        .database
+        .save_strings(&version, std::slice::from_ref(&moved))
+        .expect("строки сохраняются");
+    let games = world.database.edit_memory(&id, "Зелье");
+    assert_eq!(games.expect("правка сохраняется"), [world.game]);
+    let recalled = world.recall(&moved).expect("перевод есть");
+    assert_eq!(recalled.0, "Зелье");
+}
+
+#[test]
+fn memory_is_filtered_by_game() {
+    let world = World::new();
+    let other = world
+        .database
+        .add_game(&report("C:\\Другая", "9"))
+        .expect("игра добавляется")
+        .id;
+    let entry = Entry {
+        source: "Potion".to_owned(),
+        translation: "Эликсир".to_owned(),
+        context: None,
+        reviewed: false,
+    };
+    world
+        .database
+        .import_memory(&[entry])
+        .expect("память пишется");
+    let count = |search: &str, game| {
+        let filter = MemoryFilter {
+            game,
+            ..searched(search)
+        };
+        world
+            .database
+            .search_memory(&filter, 0, 10)
+            .expect("память читается")
+            .total
+    };
+    assert_eq!(count("potion", None), 2);
+    assert_eq!(count("potion", Some(world.game)), 1);
+    assert_eq!(count("", Some(world.game)), 2);
+    assert_eq!(count("", Some(other)), 0);
+    let games = world.database.memory_games().expect("игры читаются");
+    assert_eq!(games.len(), 1, "у другой игры переводов нет");
+    assert_eq!(games[0].id, world.game.to_string());
 }
 
 #[test]
@@ -366,7 +603,7 @@ fn memory_travels_through_a_file_without_duplicates() {
 
     // Запись без игры правится сама по себе.
     let id = friend
-        .search_memory("", false, 0, 10)
+        .search_memory(&searched(""), 0, 10)
         .expect("память читается")
         .rows[0]
         .id

@@ -20,34 +20,9 @@
   gap: 1rem;
   align-items: center;
   justify-content: space-between;
-  padding: 0.6rem 0.6rem 0.6rem 1.1rem;
-  border-radius: var(--corner);
+  padding: 0.6rem 0.6rem 0.6rem 1.25rem;
+  border-radius: var(--corner-card);
   background: var(--field);
-}
-
-.editor-tabs {
-  display: flex;
-  gap: 1.6rem;
-  border-bottom: 1px solid var(--line);
-}
-
-.editor-tabs button {
-  min-height: 0;
-  padding: 0 0 0.6rem;
-  border-radius: 0;
-  background: none;
-  color: var(--muted);
-  font-size: 1rem;
-}
-
-.editor-tabs button:hover:enabled {
-  background: none;
-  color: var(--text);
-}
-
-.editor-tabs button[aria-current] {
-  box-shadow: 0 2px var(--accent);
-  color: var(--text);
 }
 
 .strings,
@@ -60,34 +35,51 @@
 .bulk {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.625rem;
   align-items: center;
 }
 
-.filters button {
-  padding: 0 0.9rem;
-  background: var(--field);
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
-.filters button span {
-  font-weight: 400;
-}
-
-.filters button[aria-pressed="true"] {
-  background: var(--text);
-  color: var(--frame);
-}
-
 .filters .search {
-  flex: 1 1 14rem;
-  margin-left: 0.4rem;
+  flex: 1 1 16rem;
+}
+
+/* Выбор игры с её обложкой. */
+.game-choice {
+  position: relative;
+}
+
+.game-choice select {
+  width: 17rem;
+  font-weight: 600;
+}
+
+.game-chosen select {
+  padding-left: 3.1rem;
+}
+
+.game-choice .cover {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.75rem;
+  width: auto;
+  height: calc(100% - 0.8rem);
+  border-radius: 0.3rem;
+  pointer-events: none;
+}
+
+/* В такой маленькой обложке название не поместится, оно и так рядом. */
+.game-choice .cover-drawn {
+  aspect-ratio: 2 / 3;
+}
+
+.game-choice .cover-drawn > span {
+  display: none;
 }
 
 .bulk button {
-  min-height: 2.125rem;
-  padding: 0 0.85rem;
+  min-height: 2.375rem;
+  padding: 0 1rem;
+  border-radius: var(--corner-small);
   font-size: 0.875rem;
 }
 
@@ -115,18 +107,14 @@
   border-bottom: 1px solid var(--line);
 }
 
-.row-memory {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 11rem;
-}
-
 .row > input {
   margin-top: 0.5rem;
 }
 
 .row-open {
   border-color: transparent;
-  border-radius: var(--corner);
-  background: var(--raised);
+  border-radius: var(--corner-card);
+  background: var(--field);
 }
 
 .page .row-text {
@@ -148,6 +136,11 @@
 .row-translation,
 .row-translation:hover:enabled {
   background: none;
+  box-shadow: none;
+}
+
+.row-translation:active:enabled {
+  scale: 1;
 }
 
 .row-translation:hover {
@@ -181,10 +174,6 @@
 
 .string-editor textarea:focus-visible {
   outline: none;
-}
-
-.string-editor .actions button:not(.primary) {
-  background: var(--frame);
 }
 
 .string-editor p {
@@ -270,8 +259,9 @@
 }
 
 .word-list button {
-  min-height: 2.125rem;
-  padding: 0 0.85rem;
+  min-height: 2.375rem;
+  padding: 0 1rem;
+  border-radius: var(--corner-small);
   font-size: 0.875rem;
 }
 
@@ -280,15 +270,110 @@
     grid-template-columns: 1.125rem minmax(0, 1fr);
   }
 
-  .row-memory {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .row > :nth-child(n + 3) {
     grid-column: -2 / -1;
   }
 
   .word-list li {
     grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+}
+
+.edit-failed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.25rem;
+  align-items: center;
+}
+
+/* Память: русская фраза крупно, под ней оригинал. */
+.phrase {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 0.75rem 1.25rem;
+  align-items: center;
+  padding: 0.9rem 1.375rem;
+  border-bottom: 1px solid rgb(255 255 255 / 5.5%);
+}
+
+.phrase:last-child {
+  border: 0;
+}
+
+.phrase-open {
+  grid-template-columns: minmax(0, 1fr);
+  background: rgb(255 255 255 / 2.5%);
+}
+
+.page .phrase-text,
+.page .phrase-source {
+  max-width: none;
+  overflow-wrap: anywhere;
+  user-select: text;
+  white-space: pre-wrap;
+}
+
+.page .phrase-text {
+  color: var(--text);
+  font-size: 1.0625rem;
+  font-weight: 550;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+}
+
+.page .phrase-source {
+  margin-top: 0.15rem;
+  font-size: 0.875rem;
+}
+
+.phrase-game {
+  max-width: 12rem;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phrase-reviewed {
+  display: flex;
+  grid-column: 3;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--working);
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+.phrase-reviewed .icon {
+  width: 1rem;
+  height: 1rem;
+  stroke-width: 2.6;
+}
+
+.phrase > button {
+  grid-column: 4;
+  min-height: 2.5rem;
+  padding: 0 1.1rem;
+  font-size: 0.875rem;
+}
+
+@media (max-width: 52rem) {
+  .phrase:not(.phrase-open) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .phrase > div:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .phrase-game,
+  .phrase-reviewed {
+    grid-column: 1;
+  }
+
+  .phrase > button {
+    grid-column: 2;
+    grid-row: 2;
   }
 }

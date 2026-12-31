@@ -9,6 +9,7 @@ import { LibraryPage } from "./LibraryPage";
 import { MemoryPage } from "./MemoryPage";
 import { ModelsPage } from "./ModelsPage";
 import { ScanPage } from "./ScanPage";
+import { StatisticsPage } from "./StatisticsPage";
 import { AnswerNotice } from "./components/AnswerNotice";
 import { Icon } from "./components/Icon";
 import { StatusBar } from "./components/StatusBar";
@@ -21,6 +22,7 @@ type Screen =
   | { name: "library" }
   | { name: "catalog" }
   | { name: "inbox" }
+  | { name: "statistics" }
   | { name: "memory" }
   | { name: "models" }
   | { name: "scan"; path: string }
@@ -41,6 +43,7 @@ const SECTION: Record<Screen["name"], Screen["name"]> = {
   library: "library",
   catalog: "catalog",
   inbox: "catalog",
+  statistics: "catalog",
   memory: "memory",
   models: "models",
   scan: "home",
@@ -86,21 +89,22 @@ export function App() {
   return (
     <>
       <header className="top" data-tauri-drag-region="deep">
-        <TitleBar />
-        <nav className="tabs" aria-label="Разделы">
-          <Arrow title="Назад" disabled={!canGoBack} onClick={back} />
-          <Arrow title="Вперёд" disabled={!canGoForward} onClick={forward} />
-          {TABS.map((tab) => (
-            <button
-              key={tab.title}
-              type="button"
-              aria-current={SECTION[screen.name] === tab.screen.name ? "page" : undefined}
-              onClick={() => open(tab.screen)}
-            >
-              {tab.title}
-            </button>
-          ))}
-        </nav>
+        <TitleBar>
+          <nav className="tabs" aria-label="Разделы">
+            <Arrow title="Назад" disabled={!canGoBack} onClick={back} />
+            <Arrow title="Вперёд" disabled={!canGoForward} onClick={forward} />
+            {TABS.map((tab) => (
+              <button
+                key={tab.title}
+                type="button"
+                aria-current={SECTION[screen.name] === tab.screen.name ? "page" : undefined}
+                onClick={() => open(tab.screen)}
+              >
+                {tab.title}
+              </button>
+            ))}
+          </nav>
+        </TitleBar>
       </header>
       <UpdateNotice />
       <AnswerNotice />
@@ -110,10 +114,15 @@ export function App() {
         )}
         {screen.name === "library" && <LibraryPage onOpen={openGame} onAdd={goHome} />}
         {screen.name === "catalog" && (
-          <CatalogPage onOpen={openGame} onInbox={() => open({ name: "inbox" })} />
+          <CatalogPage
+            onOpen={openGame}
+            onInbox={() => open({ name: "inbox" })}
+            onStatistics={() => open({ name: "statistics" })}
+          />
         )}
         {screen.name === "inbox" && <InboxPage />}
-        {screen.name === "memory" && <MemoryPage />}
+        {screen.name === "statistics" && <StatisticsPage />}
+        {screen.name === "memory" && <MemoryPage onOpen={openGame} />}
         {screen.name === "models" && <ModelsPage />}
         {screen.name === "scan" && (
           <ScanPage

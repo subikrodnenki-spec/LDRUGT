@@ -4,7 +4,7 @@ use std::sync::mpsc::{Receiver, channel};
 
 use serde_json::{Value, json};
 use tiny_http::{Response, Server};
-use ugt_catalog::{Catalog, CatalogError, Facts};
+use ugt_catalog::{Catalog, CatalogError, Deed, Event, Facts, Period, Step};
 use ugt_core::Engine;
 use ugt_sharing::Manifest;
 
@@ -219,4 +219,83 @@ fn inbox_of_the_server_without_answers_is_read() {
     let (catalog, _asked) = server(200, rows.to_string());
     let inbox = catalog.inbox("ключ", 0).expect("ответ понят");
     assert!(!inbox.rows[0].can_answer && inbox.rows[0].answer.is_none());
+}
+
+#[test]
+fn event_goes_without_a_folder_name_and_with_a_steam_name() {
+    let (catalog, asked) = server(200, "{}".to_owned());
+    let mut event = Event {
+        deed: Deed::Translated,
+        engine: Engine::Unity,
+        steam: None,
+        lines: 12,
+    };
+    catalog.tell("номер", &event).expect("ответ понят");
+    let (url, body) = asked.recv().expect("вопрос был");
+    assert_eq!(url, "/rest/v1/rpc/stats_event");
+    assert_eq!(
+        body,
+        json!({
+            "p_person": "номер", "p_kind": "translated", "p_engine": "unity",
+            "p_steam_id": null, "p_title": null, "p_lines": 12
+        })
+    );
+    event.steam = Some((480, "Игра".to_owned()));
+    catalog.tell("номер", &event).expect("ответ понят");
+    let (_, body) = asked.recv().expect("вопрос был");
+    assert_eq!(
+        (&body["p_steam_id"], &body["p_title"]),
+        (&json!(480), &json!("Игра"))
+    );
+
+    catalog.ping("номер", "0.1.8").expect("ответ понят");
+    let (url, body) = asked.recv().expect("вопрос был");
+    assert_eq!(url, "/rest/v1/rpc/stats_ping");
+    assert_eq!(body, json!({"p_person": "номер", "p_version": "0.1.8"}));
+}
+
+#[test]
+fn statistics_and_feed_are_read() {
+    let period = Period {
+        from: None,
+        to: "2026-12-31T21:00:00Z".to_owned(),
+    };
+    let (catalog, asked) = server(
+        200,
+        json!({
+            "since": null, "online": 2, "peopleEver": 9, "people": 5, "newcomers": 1,
+            "peak": {"people": 3, "at": "2026-12-31T10:00:00+00:00"}, "translated": 4,
+            "taken": 1, "bars": [{"at": "2026-12-31T00:00", "people": 5, "peak": 3, "games": 5}],
+            "versions": [{"version": "0.1.8", "people": 5}]
+        })
+        .to_string(),
+    );
+    let shown = catalog
+        .statistics("ключ", &period, Step::Day, "Europe/Moscow")
+        .expect("ответ понят");
+    assert_eq!((shown.online, shown.people, shown.bars[0].games), (2, 5, 5));
+    assert_eq!(
+        asked.recv().expect("вопрос был").1,
+        json!({
+            "p_key": "ключ", "p_from": null, "p_to": "2026-12-31T21:00:00Z",
+            "p_step": "day", "p_zone": "Europe/Moscow"
+        })
+    );
+    let (catalog, _asked) = server(
+        200,
+        json!({"total": 2, "rows": [
+            {"at": "2026-12-31T10:00:00+00:00", "kind": "joined", "engine": null,
+             "steamId": null, "title": null, "lines": null},
+            {"at": "2026-12-31T09:00:00+00:00", "kind": "translated", "engine": "unity",
+             "steamId": 480, "title": "Игра", "lines": 10}
+        ]})
+        .to_string(),
+    );
+    let feed = catalog
+        .feed("ключ", &period, Some("games"), 0)
+        .expect("ответ понят");
+    assert_eq!(
+        (feed.rows[0].engine, feed.rows[1].engine),
+        (None, Some(Engine::Unity))
+    );
 }

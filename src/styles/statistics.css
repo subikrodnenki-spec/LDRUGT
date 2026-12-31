@@ -1,0 +1,171 @@
+/* Статистика для хозяина каталога. */
+.periods {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  padding: 0.6rem 0;
+  background: var(--page);
+}
+
+.periods label {
+  color: var(--muted);
+}
+
+.page .online {
+  max-width: none;
+}
+
+.online b {
+  color: var(--text);
+}
+
+.totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 1.25rem 2rem;
+}
+
+.totals dt,
+.totals dd:last-child {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.totals dd:nth-child(2) {
+  font-size: 2rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.charts {
+  display: grid;
+  gap: 2rem;
+}
+
+.columns {
+  display: grid;
+  gap: 1rem;
+}
+
+.columns h2 {
+  font-size: 1.0625rem;
+}
+
+.plot {
+  position: relative;
+  height: 9rem;
+  margin: 0 0 1.75rem 2.75rem;
+}
+
+.level {
+  position: absolute;
+  inset-inline: 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.75rem;
+  line-height: 0;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-indent: -2.75rem;
+  pointer-events: none;
+}
+
+.bars {
+  position: absolute;
+  display: flex;
+  inset: 0;
+}
+
+/* Наводить можно на всю высоту, а не только на сам столбик. */
+.bars > div {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: end;
+  justify-content: center;
+  min-width: 0;
+}
+
+.bars i {
+  width: min(1.5rem, calc(100% - 2px));
+  border-radius: 4px 4px 0 0;
+  background: var(--bar);
+}
+
+.bars [data-active] i {
+  background: var(--accent);
+}
+
+.bars span {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  left: 50%;
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  translate: -50%;
+}
+
+.page .tip {
+  position: absolute;
+  bottom: calc(100% + 0.35rem);
+  max-width: none;
+  padding: 0.3rem 0.7rem;
+  border-radius: var(--corner);
+  background: var(--raised);
+  font-size: 0.875rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tip b {
+  color: var(--text);
+}
+
+.numbers > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 4rem;
+  align-items: start;
+  margin-top: 1rem;
+}
+
+.numbers table {
+  border-spacing: 0;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.numbers th {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.numbers :is(th, td) {
+  padding: 0.3rem 1.5rem 0.3rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+
+.numbers :is(th, td):first-child {
+  text-align: left;
+}
+
+.journal {
+  display: grid;
+  gap: 1rem;
+}
+
+.journal li {
+  display: grid;
+  grid-template-columns: 11rem 16rem minmax(0, 1fr);
+  gap: 0.25rem 1.5rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9375rem;
+}
+
+.journal time,
+.journal li span:last-child {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

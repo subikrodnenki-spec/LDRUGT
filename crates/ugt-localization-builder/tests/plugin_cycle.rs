@@ -14,7 +14,7 @@ use ugt_asset_extractor::unity::{Row, StringTable, samples};
 use ugt_core::{
     CancelToken, Engine, GameId, GameRepository, Gender, JobState, LocalizationStore, TextAdapter,
 };
-use ugt_database::Database;
+use ugt_database::{Database, MemoryFilter};
 use ugt_game_scanner::Scanner;
 use ugt_localization_builder::{BuildError, Localizer, PluginPlan, Progress, Request, Summary};
 use ugt_plugin_bridge::{
@@ -297,6 +297,43 @@ impl World {
             cancel,
             &mut |progress| on_progress(cancel, progress),
         )
+    }
+
+    /// Правка на странице «Память»: запись находят по словам и меняют.
+    fn edit_in_memory(&self, search: &str, was: &str, text: &str) {
+        let filter = MemoryFilter {
+            search: search.to_owned(),
+            game: Some(self.game),
+            ..MemoryFilter::default()
+        };
+        let found = self
+            .database
+            .search_memory(&filter, 0, 10)
+            .expect("память читается")
+            .rows;
+        let row = found.iter().find(|row| row.translation == was);
+        let id = &row.expect("запись нашлась").id;
+        let games = self.database.edit_memory(id, text).expect("правка пишется");
+        assert_eq!(games, [self.game]);
+    }
+
+    /// То, что программа сама делает после правки.
+    fn install_edits(&self) -> String {
+        let request = Request {
+            game: self.game,
+            mod_accepted: true,
+            best_model: None,
+            known_only: true,
+        };
+        self.localizer()
+            .localize(
+                request,
+                &|| panic!("для правок модель не нужна"),
+                &CancelToken::default(),
+                &mut |_| {},
+            )
+            .expect("правки ставятся");
+        fs::read_to_string(self.root().join(READY)).expect("готовый перевод есть")
     }
 
     fn is_translated(&self) -> bool {
@@ -940,6 +977,40 @@ fn text_from_unity_tables_is_ready_before_the_first_launch() {
         .uninstall(world.game)
         .expect("мод убирается");
     assert_eq!(snapshot(&world.root()), original);
+}
+
+#[test]
+fn phrase_edited_in_memory_is_shown_in_the_game() {
+    let world = World::with_table(&["Play now", "Play now", "Day 5"]);
+    let model = Arc::new(Model::default());
+    world
+        .install_ahead(&model, &CancelToken::default(), &mut |_, _| {})
+        .expect("мод ставится");
+    let server = world.server(&model);
+    let url = format!("/translate/{}?from=en&to=ru&text=", world.game);
+    // Одной фразы в файлах нет, другую мод прислал ещё и сам.
+    ask(&server, &format!("{url}Start%20now"));
+    world.play();
+    let asked = model.asked.load(Ordering::Relaxed);
+
+    world.edit_in_memory("play NOW", "Перевод", "Играть");
+    world.edit_in_memory("start", "Перевод", "Начать");
+    let ready = world.install_edits();
+    assert!(ready.contains("\nPlay now=Играть\n"), "{ready}");
+    assert!(ready.contains("\nStart now=Начать\n"), "{ready}");
+    assert!(ready.contains("\nDay 5=Перевод 5\n"), "{ready}");
+    assert!(!world.root().join(CACHE).exists(), "черновик мода устарел");
+    // Открытая программа отвечает моду тем же.
+    let (_, answer) = ask(&server, &format!("{url}Play%20now"));
+    assert_eq!(answer, "Играть");
+    let (_, answer) = ask(&server, &format!("{url}Start%20now"));
+    assert_eq!(answer, "Начать");
+
+    // Передумать тоже можно.
+    world.edit_in_memory("play now", "Играть", "В бой");
+    let ready = world.install_edits();
+    assert!(ready.contains("\nPlay now=В бой\n"), "{ready}");
+    assert_eq!(model.asked.load(Ordering::Relaxed), asked);
 }
 
 #[test]

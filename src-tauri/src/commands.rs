@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
+use std::time::Instant;
 
 use serde::{Serialize, Serializer};
 use tauri::{AppHandle, Emitter, State};
@@ -24,10 +25,12 @@ use ugt_sharing::SharingError;
 use ugt_update::UpdateError;
 
 use crate::covers::CoverError;
-use crate::jobs::{Job, Task};
+use crate::edits;
+use crate::jobs::{Job, JobStatus, Task};
 use crate::places;
 use crate::sharing::Sharing;
 use crate::state::AppState;
+use crate::statistics;
 
 /// Событие с новым состоянием русификации.
 pub const JOB_EVENT: &str = "localization";
@@ -61,6 +64,8 @@ pub enum CommandError {
     LostPicture,
     #[error("сейчас переводится игра. Дождитесь конца или отмените перевод")]
     Busy,
+    #[error("игра «{0}» сейчас запущена. Закройте её и попробуйте ещё раз")]
+    GameIsRunning(String),
     #[error(transparent)]
     Update(#[from] UpdateError),
     #[error("сейчас идёт перевод или скачивается модель. Обновитесь, когда это закончится")]
@@ -174,6 +179,8 @@ pub struct GameDetails {
     own_cover: bool,
     /// Сколько строк игры осталось без перевода.
     untranslated: usize,
+    /// Переводы игры стёрты из памяти, и заново её ещё не переводили.
+    cleared: bool,
 }
 
 #[tauri::command]
@@ -186,6 +193,7 @@ pub async fn get_game_details(
         Ok(GameDetails {
             own_cover,
             untranslated: database.untranslated(id)?,
+            cleared: database.is_cleared(id)?,
             game: database.game(id)?,
             report: database.game_report(id)?,
             hero: database.hero(id)?,
@@ -247,7 +255,7 @@ pub async fn get_updated_games(state: State<'_, AppState>) -> Result<Vec<GameId>
     let scanner = Arc::clone(&state.scanner);
     let jobs = Arc::clone(&state.jobs);
     in_background(move || {
-        let games = database.list_games()?.into_iter();
+        let games = places::known(&database)?.into_iter();
         let translated = games.filter(|game| game.translated_at.is_some());
         let localizer = jobs.localizer(&database, &scanner);
         let is_updated = |game: &Game| match localizer.check_update(game.id) {
@@ -298,6 +306,9 @@ pub fn start_job(
     let scanner = Arc::clone(&state.scanner);
     let jobs = Arc::clone(&state.jobs);
     let cancel = jobs.begin(id, Task::Install).ok_or(CommandError::Busy)?;
+    let watched = statistics::watch(state, id);
+    let edits = Arc::clone(&state.edits);
+    let moment = Instant::now();
     tauri::async_runtime::spawn_blocking(move || {
         let request = Request {
             game: id,
@@ -310,6 +321,16 @@ pub fn start_job(
         jobs.run(request, &database, &scanner, &cancel, &|job| {
             if let Err(error) = app.emit(JOB_EVENT, job) {
                 tracing::error!(%error, "окно не узнало о ходе русификации");
+            }
+            if let JobStatus::Completed { summary } = &job.status {
+                if let Err(error) = database.forget_cleared(id) {
+                    tracing::error!(%error, "игра так и числится очищенной");
+                }
+                edits.installed(id, moment);
+                edits.publish(&app, &database);
+                if let Some((counter, before)) = &watched {
+                    counter.clone().installed(before, summary);
+                }
             }
         });
     });
@@ -343,11 +364,16 @@ pub async fn uninstall_translation(
     let scanner = Arc::clone(&state.scanner);
     let jobs = Arc::clone(&state.jobs);
     let restoring = jobs.begin_restoring().ok_or(CommandError::Busy)?;
-    Ok(in_background(move || {
+    let watched = statistics::watch(&state, id);
+    let restored = in_background(move || {
         let _restoring = restoring;
         jobs.localizer(&database, &scanner).uninstall(id)
     })
-    .await??)
+    .await??;
+    if let Some((counter, game)) = watched {
+        counter.restored(&game);
+    }
+    Ok(restored)
 }
 
 /// Запускает игру, которую добавил сам пользователь. Игру из Steam запускает
@@ -362,6 +388,7 @@ pub async fn launch_game(id: GameId, state: State<'_, AppState>) -> Result<(), C
     if !game.exe_path.is_file() {
         return Err(CommandError::GameIsGone);
     }
+    edits::finish(&state, id).await?;
     if let (true, Ok(live)) = (uses_mod && game.translated_at.is_some(), &state.live) {
         let translator = Arc::clone(&live.translator);
         // Пока игра открывается, модель успеет загрузиться.

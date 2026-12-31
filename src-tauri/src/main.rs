@@ -4,6 +4,7 @@
 mod commands;
 mod covers;
 mod editor;
+mod edits;
 mod jobs;
 mod logging;
 mod models;
@@ -14,6 +15,7 @@ mod setup;
 mod sharing;
 mod start;
 mod state;
+mod statistics;
 mod updates;
 
 use std::path::PathBuf;
@@ -121,7 +123,12 @@ fn main() {
             editor::get_length_limits,
             editor::save_length_limits,
             editor::search_memory,
-            editor::edit_memory,
+            edits::edit_memory,
+            edits::install_edits,
+            edits::get_waiting_edits,
+            edits::get_memory_games,
+            edits::count_memory,
+            edits::clear_memory,
             editor::delete_memory,
             editor::export_memory,
             editor::import_memory,
@@ -150,6 +157,8 @@ fn main() {
             reports::mark_answer_seen,
             reports::answer_report,
             reports::hide_translation,
+            statistics::get_statistics,
+            statistics::get_statistics_feed,
         ])
         .run(tauri::generate_context!());
 

@@ -85,6 +85,8 @@ export interface GameDetails {
   ownCover: boolean;
   /** Сколько строк игры осталось без перевода. */
   untranslated: number;
+  /** Переводы игры стёрты из памяти, и заново её ещё не переводили. */
+  cleared?: boolean;
 }
 
 export interface GameFont {

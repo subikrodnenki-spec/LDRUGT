@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::games::backend;
 use crate::localization::{SOURCE_LANG, TARGET_LANG, memory_key, normalize, source_string};
+use crate::search::needle;
 use crate::{Database, Page};
 
 /// Столько последних действий можно отменить.
@@ -116,8 +117,7 @@ const COLUMNS: &str = "strings.id, source_text, relative_path, string_key, conte
 
 const ORDER: &str = "ORDER BY assets.rowid, strings.rowid";
 
-const SEARCH: &str = "AND (?2 = '' OR instr(folded(source_text), ?2)
-    OR instr(folded(translated_text), ?2))";
+const SEARCH: &str = "AND (?2 = '' OR found_in(source_text, ?2) OR found_in(translated_text, ?2))";
 
 impl Filter {
     /// Условие и значение второго параметра.
@@ -130,14 +130,8 @@ impl Filter {
             Show::Reviewed => "AND status = 'reviewed'",
             Show::Mine => "AND origin = 'user'",
         };
-        (format!("{show} {SEARCH}"), fold(self.search.trim()))
+        (format!("{show} {SEARCH}"), needle(&self.search))
     }
-}
-
-/// Вид текста для поиска: `SQLite` не умеет сравнивать кириллицу без учёта
-/// регистра.
-pub fn fold(text: &str) -> String {
-    text.to_lowercase().replace('ё', "е")
 }
 
 impl Database {

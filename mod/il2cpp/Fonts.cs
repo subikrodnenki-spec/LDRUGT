@@ -56,6 +56,11 @@ namespace Ugt
         private bool Mend(object font)
         {
             if (Letters.IsSpare(font)) return false;
+            if (Narrow.Fix(font))
+            {
+                log.LogInfo("Русские буквы есть: " + Members.Get(font, "name"));
+                return true;
+            }
             var letters = new Letters(font);
             var own = Own(font);
             if (own.Count == Russian.Length && !letters.AreWide())
@@ -104,6 +109,7 @@ namespace Ugt
                 {
                     var next = list.GetType().GetMethod("get_Item").Invoke(list, new object[] { index });
                     if (next == null || ((Object)next).GetInstanceID() == ((Object)font).GetInstanceID()) continue;
+                    if (!Letters.IsSpare(next)) Narrow.Fix(next);
                     if (!Letters.IsSpare(next) && Own(next).Count == Russian.Length && !new Letters(next).AreWide())
                         return true;
                 }
@@ -123,7 +129,7 @@ namespace Ugt
                 if (method.Name != "CreateFontAsset" || kinds.Length < 7 || kinds[0].ParameterType.Name != "Font")
                     continue;
                 var values = new object[kinds.Length];
-                values[0] = Activator.CreateInstance(kinds[0].ParameterType, path);
+                values[0] = Load(kinds[0].ParameterType, path);
                 values[1] = smooth ? 90 : (int)Members.Number(face, "pointSize", 16);
                 values[2] = smooth ? 9 : Math.Max((int)Members.Number(font, "atlasPadding", 1), 1);
                 values[3] = smooth ? Enum.Parse(kinds[3].ParameterType, "SDFAA") : mode;
@@ -139,6 +145,18 @@ namespace Ugt
                 return created;
             }
             throw new NotSupportedException("эта версия TextMesh Pro не создаёт шрифты");
+        }
+
+        /// Открывает файл шрифта. Игра могла выбросить из Unity создание шрифта по
+        /// имени файла, но сам движок это по-прежнему умеет.
+        private static object Load(Type type, string path)
+        {
+            if (type.GetConstructor(new[] { typeof(string) }) != null) return Activator.CreateInstance(type, path);
+            var open = type.GetMethod("Internal_CreateFontFromPath");
+            if (open == null) throw new NotSupportedException("игра не умеет открывать файлы шрифтов");
+            var font = Activator.CreateInstance(type);
+            open.Invoke(null, new[] { font, path });
+            return font;
         }
 
         /// Русские буквы должны быть той же высоты, что и английские.

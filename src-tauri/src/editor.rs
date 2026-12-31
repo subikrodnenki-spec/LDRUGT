@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 use ugt_core::{Character, GameId, Gender, LengthLimits, LocalizationStore};
-use ugt_database::{Counts, Filter, MemoryRow, Page, Similar, Step, StringRow, TermRow};
+use ugt_database::{
+    Counts, Filter, MemoryFilter, MemoryRow, Page, Similar, Step, StringRow, TermRow,
+};
 use ugt_editor::{Affected, Editor, EditorError, Imported};
 
 use crate::commands::{CommandError, JOB_EVENT, database, in_background, into_path, with_database};
@@ -235,25 +237,14 @@ pub async fn save_length_limits(
 
 #[tauri::command]
 pub async fn search_memory(
-    search: String,
-    reviewed_only: bool,
+    filter: MemoryFilter,
     offset: usize,
     state: State<'_, AppState>,
 ) -> Result<Page<MemoryRow>, CommandError> {
     with_database(&state, move |database| {
-        database.search_memory(&search, reviewed_only, offset, PAGE)
+        database.search_memory(&filter, offset, PAGE)
     })
     .await
-}
-
-#[tauri::command]
-pub async fn edit_memory(
-    entry: String,
-    text: String,
-    state: State<'_, AppState>,
-) -> Result<(), CommandError> {
-    let database = database(&state)?;
-    Ok(in_background(move || ugt_editor::edit_memory(&database, &entry, &text)).await??)
 }
 
 #[tauri::command]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-waiting-edits"
+description = "Enables the get_waiting_edits command without any pre-configured scope."
+commands.allow = ["get_waiting_edits"]
+
+[[permission]]
+identifier = "deny-get-waiting-edits"
+description = "Denies the get_waiting_edits command without any pre-configured scope."
+commands.deny = ["get_waiting_edits"]

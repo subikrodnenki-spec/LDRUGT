@@ -17,10 +17,11 @@ use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 use thiserror::Error;
-use ugt_core::{GameId, GameRepository, LocalizationStore};
+use ugt_core::{GameId, LocalizationStore};
 use ugt_steam::{Image, Installed, Kind, Pictures, Tags};
 
 use crate::commands::{CommandError, in_background, into_path, with_database};
+use crate::places;
 use crate::reports::inbox_picture;
 use crate::state::AppState;
 
@@ -159,7 +160,7 @@ pub async fn get_steam_games(state: State<'_, AppState>) -> Result<Vec<SteamGame
     let Some(steam) = state.covers.steam.clone() else {
         return Ok(Vec::new());
     };
-    let known = with_database(&state, |database| database.list_games()).await?;
+    let known = with_database(&state, places::known).await?;
     in_background(move || {
         let translated: Vec<_> = known
             .iter()

@@ -153,7 +153,7 @@ test("игра из Steam открывается с главной, переве
   expect(container.querySelector(".cover-drawn")?.textContent).toBe("Подземелье");
 
   fireEvent.click(screen.getByText("Лес"));
-  expect(await screen.findByText(/Игра на русском с/)).toBeTruthy();
+  expect(await screen.findByText(/На русском с/)).toBeTruthy();
   expect(check).not.toHaveBeenCalled();
 });
 
@@ -202,7 +202,7 @@ test("проверяет выбранную игру и сразу открыв�
   });
   render(<App />);
 
-  fireEvent.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  fireEvent.click(screen.getByRole("button", { name: "Папка" }));
   expect(await screen.findByText(/Игра подходит/)).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Подземелье" })).toBeTruthy();
   expect(screen.getByText("RPG Maker MV 1.6.1")).toBeTruthy();
@@ -236,6 +236,27 @@ test("обложку можно сменить на свою и вернуть",
   await waitFor(() => expect(screen.queryByRole("button", { name: "Вернуть обычную" })).toBeNull());
 });
 
+test("после очистки памяти игру можно перевести заново", async () => {
+  const start = vi.fn();
+  const page = gamePage(() => "2026-12-22T10:00:00.000Z");
+  mockCommands({
+    ...page,
+    get_game_details: () => ({ ...page.get_game_details(), cleared: true }),
+    get_game_update: () => ({ updated: false, blocked: null, lost: null }),
+    start_localization: start,
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByText("Подземелье"));
+  await screen.findByText(/Вы очистили перевод этой игры/);
+  expect(screen.queryByRole("button", { name: "Играть" })).toBeNull();
+  const again = screen.getByRole<HTMLButtonElement>("button", { name: "Русифицировать" });
+  await waitFor(() => expect(again.disabled).toBe(false));
+  fireEvent.click(again);
+  await waitFor(() =>
+    expect(start).toHaveBeenCalledWith({ id: game.id, modAccepted: true, knownOnly: false }),
+  );
+});
+
 test("отказ от выбора папки оставляет на главной", async () => {
   mockCommands({
     get_app_status: () => healthy,
@@ -244,9 +265,9 @@ test("отказ от выбора папки оставляет на главн
   });
   render(<App />);
 
-  fireEvent.click(screen.getByRole("button", { name: "Выбрать папку" }));
+  fireEvent.click(screen.getByRole("button", { name: "Папка" }));
   await screen.findByText("Работает");
-  expect(screen.getByRole("heading", { name: "Игры из Steam на этом компьютере" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Игры из Steam" })).toBeTruthy();
 });
 
 test("показывает причину, если игру перевести нельзя или проверить не вышло", async () => {
@@ -269,12 +290,12 @@ test("показывает причину, если игру перевести 
   });
   render(<App />);
 
-  fireEvent.click(screen.getByRole("button", { name: "Выбрать .exe" }));
+  fireEvent.click(screen.getByRole("button", { name: "Файл .exe" }));
   expect(await screen.findByText("в этой папке нет игры")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Вернуться" }));
 
   check = () => game;
-  fireEvent.click(screen.getByRole("button", { name: "Выбрать .exe" }));
+  fireEvent.click(screen.getByRole("button", { name: "Файл .exe" }));
   expect(await screen.findByText("Перевести нельзя: в игре есть античит.")).toBeTruthy();
   expect(screen.queryByText(/Игра подходит/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Русифицировать" })).toBeNull();
@@ -315,7 +336,7 @@ test("русифицирует игру, показывает ход и возв
     kind: "completed",
     summary: { total: 4766, fromMemory: 0, fromShared: 0, withIssues: 12, left: 0, files: 3, changes: null },
   });
-  expect(await screen.findByText(/Игра на русском с/)).toBeTruthy();
+  expect(await screen.findByText(/На русском с/)).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Вернуть оригинал" }));
   expect(await screen.findByRole("button", { name: "Русифицировать" })).toBeTruthy();
@@ -425,7 +446,7 @@ test("не показывает ложный успех при ошибке и �
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Русифицировать" }).disabled).toBe(
     true,
   );
-  expect(screen.queryByText(/Игра на русском с/)).toBeNull();
+  expect(screen.queryByText(/На русском с/)).toBeNull();
 });
 
 test("перечисляет файлы, которые нельзя было вернуть", async () => {
@@ -552,7 +573,7 @@ test("текст из файлов переводится до установк�
   translatedAt = "2026-12-22T10:00:00.000Z";
   job = { gameId: game.id, task: "install", status: done };
   await sendJob(done);
-  expect(await screen.findByText(/Игра на русском с/)).toBeTruthy();
+  expect(await screen.findByText(/На русском с/)).toBeTruthy();
   expect(screen.getByText(/Ещё 5\s202 переведутся во время игры/)).toBeTruthy();
 });
 

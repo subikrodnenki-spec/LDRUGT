@@ -1,10 +1,11 @@
 //! Каталог переводов на общем сервере. Функции, которые здесь вызываются,
-//! описаны в `server/catalog.sql`.
+//! описаны в `server/catalog.sql` и `server/statistics.sql`.
 //!
 //! Серверу верить нельзя так же, как и чужому файлу: ответы ограничены по
 //! размеру, а скачанный перевод проверяет `ugt-sharing`.
 
 mod reports;
+mod statistics;
 
 use std::io::Read;
 use std::time::Duration;
@@ -22,6 +23,7 @@ use ugt_sharing::{Manifest, checksum};
 pub use reports::{
     Answer, Facts, Inbox, LONGEST_ANSWER, LONGEST_MESSAGE, Report, SHORTEST_MESSAGE,
 };
+pub use statistics::{Bar, Deed, Event, Feed, Happened, Peak, Period, Statistics, Step, Version};
 
 /// Адрес сервера и открытый ключ. Ключ не тайный: он есть в каждой копии
 /// программы и разрешает только то, что описано в `server/catalog.sql`. Если
@@ -58,7 +60,7 @@ pub enum CatalogError {
     Full,
     #[error("жалоб сейчас очень много, и место для них закончилось. Попробуйте позже")]
     TooManyReports,
-    #[error("жалобы видит только хозяин каталога")]
+    #[error("это видит только хозяин каталога")]
     NotOwner,
     #[error("сервер не принял то, что вы отправили")]
     Refused,

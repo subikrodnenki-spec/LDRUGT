@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-count-memory"
+description = "Enables the count_memory command without any pre-configured scope."
+commands.allow = ["count_memory"]
+
+[[permission]]
+identifier = "deny-count-memory"
+description = "Denies the count_memory command without any pre-configured scope."
+commands.deny = ["count_memory"]

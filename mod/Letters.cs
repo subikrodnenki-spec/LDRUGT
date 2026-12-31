@@ -36,21 +36,44 @@ namespace Ugt
             return Metric(letter, "height");
         }
 
+        public float Width(char letter)
+        {
+            return Metric(letter, "width");
+        }
+
+        /// Рисунок буквы, каким его хранит шрифт.
+        public object Glyph(char letter)
+        {
+            return Members.Get(Find(font, letter), "glyph");
+        }
+
+        /// Переводит доли кегля обратно в единицы шрифта.
+        public float ToFont(float part)
+        {
+            return size > 0 ? part / size : 0;
+        }
+
         /// Средняя ширина буквы вместе с промежутком после неё.
         public float LatinAdvance()
         {
-            return Average(Latin, false);
+            return Average(Latin, letter => Advance(letter));
         }
 
         /// Средний промежуток между буквами.
         public float LatinGap()
         {
-            return Average(Latin, true);
+            return Average(Latin, Gap);
+        }
+
+        /// Какая часть промежутка стоит слева от буквы.
+        public float LatinLeft()
+        {
+            return Average(Latin, letter => Metric(letter, "horizontalBearingX"));
         }
 
         public float RussianGap()
         {
-            return Average(Russian, true);
+            return Average(Russian, Gap);
         }
 
         /// Буквы пиксельного шрифта складываются из одинаковых клеток, поэтому
@@ -121,15 +144,19 @@ namespace Ugt
                 : null;
         }
 
-        private float Average(string letters, bool gap)
+        private float Gap(char letter)
+        {
+            return Advance(letter) - Width(letter);
+        }
+
+        private float Average(string letters, Func<char, float> measure)
         {
             float sum = 0;
             var count = 0;
             foreach (var letter in letters)
             {
-                var advance = Advance(letter);
-                if (advance <= 0) continue;
-                sum += gap ? advance - Metric(letter, "width") : advance;
+                if (Advance(letter) <= 0) continue;
+                sum += measure(letter);
                 count++;
             }
             return count == 0 ? 0 : sum / count;
