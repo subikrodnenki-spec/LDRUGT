@@ -45,6 +45,24 @@ namespace Ugt
             return Measure(text, words, isMesh, "GetPreferredHeight", width);
         }
 
+        /// То же, но самыми мелкими буквами, до которых игра уменьшает надпись
+        /// сама. Без этого TextMesh Pro измеряет самыми крупными, и кажется, что
+        /// английский вылезал из рамки, хотя на экране он помещался.
+        public static float SmallestHeight(object text, string words, float width, float least)
+        {
+            var most = Members.Number(text, "fontSizeMax", 0);
+            if (least <= 0 || most <= least) return Height(text, words, true, width);
+            Members.Set(text, "fontSizeMax", least);
+            try
+            {
+                return Height(text, words, true, width);
+            }
+            finally
+            {
+                Members.Set(text, "fontSizeMax", most);
+            }
+        }
+
         /// После измерения надпись помнит строки чужого текста. Судить по ним
         /// можно только в следующем кадре, когда она разложится заново.
         public static bool IsSpoiled(object text)

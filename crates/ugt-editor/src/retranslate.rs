@@ -63,6 +63,7 @@ impl Editor<'_> {
                     // Строки без перевода не нужны: их переводит русификация.
                     known: (!wanted).then_some(translation.unwrap_or(&row.source)),
                     rejected: translation.filter(|_| wanted),
+                    room: None,
                 }
             })
             .collect();

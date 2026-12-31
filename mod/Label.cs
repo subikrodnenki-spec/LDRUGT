@@ -15,6 +15,10 @@ namespace Ugt
         internal const float Loose = 1.2f;
         /// Тогда русскому можно занять столько места по сравнению с английским.
         internal const float Extra = 1.25f;
+        /// Во столько раз можно опустить нижнюю границу размера, которую задала игра.
+        internal const float Lower = 0.6f;
+        /// Зазор до соседнего столбца, в долях ширины надписи.
+        private const float Gap = 0.04f;
         /// Столько от ширины кнопки занимает надпись. Остальное скруглённые края
         /// рисунка и пустое место вокруг него: в 9th Dawn III это пятая часть.
         private const float Inside = 0.78f;
@@ -34,6 +38,9 @@ namespace Ugt
         private float progress, since;
         // Каким размер букв был в игре и каким стал. Ноль: он не менялся.
         private float size, given;
+        // Самый мелкий размер, который задала игра. Ноль: ещё не известен.
+        private float lowest;
+        private bool isSpaced;
         // Место, которое можно занять. Ноль: ещё не измерено.
         private float maxWidth, maxHeight;
         // Английский вылезал из рамки вниз.
@@ -130,7 +137,7 @@ namespace Ugt
             if (Width < 1) return false;
             // Измерения ниже портят строки, поэтому они проверяются первыми.
             var isTorn = !onlyWide && Wraps && IsTorn();
-            if (Spread())
+            if (Spread() || KeepGap())
             {
                 looks = Looks;
                 return true;
@@ -173,7 +180,9 @@ namespace Ugt
             var isHigh = Height >= 1 && height > Height * Spare && !Grows();
             if (isHigh && maxHeight == 0)
             {
-                var english = Original.Height(text, Original.Of(text), isMesh, Width);
+                var english = IsSized
+                    ? Original.SmallestHeight(text, Original.Of(text), Width, Members.Number(text, "fontSizeMin", 0))
+                    : Original.Height(text, Original.Of(text), isMesh, Width);
                 isLoose = english > Height * Loose;
                 maxHeight = isLoose ? english * Extra : Math.Max(Height, english);
             }
@@ -181,6 +190,8 @@ namespace Ugt
             var isCut = isMesh && !isLoose && Members.Is(text, "isTextTruncated");
             var fraction = isTorn || isCut ? Step : LongestWord();
             if (!isHigh) return fraction;
+            if (isLoose && IsSized)
+                height = Original.SmallestHeight(text, last, Width, Members.Number(text, "fontSizeMin", 0));
             // В строку из букв поменьше помещается больше слов, поэтому высота
             // меняется как квадрат их размера.
             return height <= maxHeight * Spare ? fraction : Math.Min(fraction, (float)Math.Sqrt(maxHeight / height));
@@ -217,6 +228,22 @@ namespace Ugt
             return Original.Width(text, english, true) <= Width * Spare && Members.Set(text, "lineSpacing", 0f);
         }
 
+        // Английский не доходил до края столбца, а русский, уменьшенный ровно по
+        // ширине, слипается со следующим.
+        private bool KeepGap()
+        {
+            if (isSpaced || !IsSized || box.parent == null || !Members.Has(box.parent, "GridLayoutGroup")) return false;
+            // Последние четыре бита: по левому краю.
+            var side = Convert.ToInt32(Members.Get(text, "alignment") ?? 0) & 15;
+            if (side != 1 || Members.Number(text, "preferredWidth", 0) < Width * (1 - Gap)) return false;
+            isSpaced = true;
+            var margin = Members.Get(text, "margin");
+            var right = margin == null ? null : margin.GetType().GetField("z");
+            if (right == null || (float)right.GetValue(margin) != 0) return false;
+            right.SetValue(margin, Width * Gap);
+            return Members.Set(text, "margin", margin);
+        }
+
         private static float Room(float box, float english)
         {
             return english > box * Loose ? float.MaxValue : Math.Max(box, english);
@@ -236,10 +263,12 @@ namespace Ugt
         // Размер букв игра подбирает сама, но её нижней границы не хватило.
         private bool LowerLimit()
         {
-            var lowest = isMesh ? "fontSizeMin" : "resizeTextMinSize";
-            var limit = Members.Number(text, isMesh ? "fontSizeMax" : "resizeTextMaxSize", 0) * Smallest;
-            if (limit < 1 || Members.Number(text, lowest, 0) <= limit) return false;
-            return Members.Set(text, lowest, isMesh ? (object)limit : (int)limit);
+            var name = isMesh ? "fontSizeMin" : "resizeTextMinSize";
+            var current = Members.Number(text, name, 0);
+            if (lowest == 0) lowest = current;
+            var limit = Math.Min(lowest * Lower, Members.Number(text, isMesh ? "fontSizeMax" : "resizeTextMaxSize", 0) * Smallest);
+            if (limit < 1 || current <= limit * 1.01f) return false;
+            return Members.Set(text, name, isMesh ? (object)limit : (int)limit);
         }
 
         private void Restore()
@@ -262,6 +291,9 @@ namespace Ugt
         {
             get { return Members.Is(text, isMesh ? "enableAutoSizing" : "resizeTextForBestFit"); }
         }
+
+        /// Размер букв подбирает TextMesh Pro.
+        private bool IsSized { get { return isMesh && IsFitted; } }
 
         private bool Wraps
         {

@@ -7,12 +7,14 @@ use regex::{NoExpand, Regex};
 use crate::shout;
 
 /// Одна большая буква вплотную к числу: `1H`, `2H`. Число может быть скрытым.
+static VARIABLE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\{[^}]*\}").expect("выражение проверено тестами"));
 static LETTER_AT_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(\{#[C-\\]\}|\b\d+)([A-Z])\b").expect("выражение проверено тестами")
 });
 
 /// Слова меню, которые модель без контекста переводит неверно.
-const COMMON: [(&str, &str); 103] = [
+const COMMON: [(&str, &str); 104] = [
     ("about", "Об игре"),
     ("apply", "Применить"),
     ("attack", "Атака"),
@@ -22,6 +24,7 @@ const COMMON: [(&str, &str); 103] = [
     ("autosave", "Автосохранение"),
     ("back", "Назад"),
     ("buy", "Купить"),
+    ("call home", "Позвонить домой"),
     ("cancel", "Отмена"),
     ("close", "Закрыть"),
     ("confirm", "Подтвердить"),
@@ -118,6 +121,14 @@ const COMMON: [(&str, &str); 103] = [
     ("yes", "Да"),
 ];
 
+/// То же для тесных мест: в рамке для «HP 20/20» слово «Здоровье» не помещается.
+const SHORT: [(&str, &str); 4] = [
+    ("hp", "ОЗ"),
+    ("item", "Вещи"),
+    ("items", "Вещи"),
+    ("mp", "ОМ"),
+];
+
 const ENDS: [char; 4] = ['.', '!', '?', '…'];
 
 /// Готовый перевод частого слова, с тем же концом, что в оригинале.
@@ -140,6 +151,25 @@ pub fn common(source: &str) -> Option<String> {
         return Some(match_source(source, &translation.to_uppercase()));
     }
     Some(match_source(source, translation))
+}
+
+/// Короткий перевод надписи из одного слова, рядом с которым могут быть числа и
+/// переменные.
+pub fn short(source: &str) -> Option<String> {
+    let bare = VARIABLE.replace_all(source, "");
+    let word = bare.trim_matches(|c: char| !c.is_ascii_alphabetic());
+    let (_, translation) = SHORT
+        .iter()
+        .find(|(english, _)| english.eq_ignore_ascii_case(word))?;
+    if source.matches(word).count() != 1 {
+        return None;
+    }
+    let translation = if word.contains(|c: char| c.is_ascii_lowercase()) {
+        (*translation).to_owned()
+    } else {
+        translation.to_uppercase()
+    };
+    Some(source.replace(word, &translation))
 }
 
 /// Слово, которое написали через пробел: «C L O S E».
@@ -253,6 +283,16 @@ mod tests {
         ] {
             assert_eq!(match_source(source, translation), expected, "{source}");
         }
+    }
+
+    #[test]
+    fn tight_places_get_a_short_word() {
+        assert_eq!(short("HP  {~1}/{~2}").as_deref(), Some("ОЗ  {~1}/{~2}"));
+        assert_eq!(short("ITEM").as_deref(), Some("ВЕЩИ"));
+        assert_eq!(short("Item").as_deref(), Some("Вещи"));
+        assert_eq!(short("Heals 20 HP"), None);
+        assert_eq!(short("{HP} HP"), None);
+        assert_eq!(short("20/20"), None);
     }
 
     #[test]

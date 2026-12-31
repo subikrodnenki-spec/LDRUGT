@@ -17,7 +17,6 @@ mod unity;
 pub use bundled::{BUNDLED, LICENSE, similar};
 pub use check::{RUSSIAN, check, needs_russian};
 pub use draw::{Letter, Pen};
-pub use game_maker::game_maker_fonts;
 pub use rename::renamed;
 
 use serde::Serialize;
@@ -79,8 +78,15 @@ pub fn inspect(report: &ScanReport) -> Fonts {
         (Engine::Unreal | Engine::Unreal3, Support::Files) => Fonts::OnInstall,
         (Engine::GameMaker, Support::Files) => {
             let root = &report.install_path;
-            match game_maker_fonts(&DiskFiles { root }) {
-                Ok(Some(fonts)) if !fonts.is_empty() => Fonts::Checked { fonts },
+            match game_maker::fonts(&DiskFiles { root }) {
+                Ok(Some(mut fonts)) if !fonts.is_empty() => {
+                    for font in &mut fonts {
+                        if font.has_russian == Some(false) {
+                            font.replacement = Some("русские буквы LDRUGT".to_owned());
+                        }
+                    }
+                    Fonts::Checked { fonts }
+                }
                 _ => Fonts::Unknown,
             }
         }

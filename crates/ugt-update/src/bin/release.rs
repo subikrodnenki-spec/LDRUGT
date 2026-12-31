@@ -5,6 +5,7 @@
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::{env, fs};
 
 use base64::Engine as _;
@@ -130,7 +131,8 @@ fn prepare() -> Result<(), Box<dyn Error>> {
     let folder = project.join(FOLDER);
     fs::create_dir_all(&folder)?;
     let file = format!("LDRUGT-{VERSION}.update");
-    if folder.join(&file).exists() {
+    // Сборку, которую ещё никто не получил, можно заменить новой.
+    if folder.join(&file).exists() && is_published(&project)? {
         return Err(format!(
             "версия {VERSION} уже выпущена. Увеличьте version в файле Cargo.toml и соберите программу заново"
         )
@@ -157,6 +159,22 @@ fn prepare() -> Result<(), Box<dyn Error>> {
     println!("3. {INSTALLER}, его скачивают новые игроки");
     println!("Приложите все три к новому выпуску на GitHub и только потом публикуйте его.");
     Ok(())
+}
+
+/// Есть ли эта версия на GitHub: вместе с выпуском там появляется метка.
+fn is_published(project: &Path) -> Result<bool, Box<dyn Error>> {
+    let output = Command::new("git")
+        .args(["ls-remote", "--tags", "origin"])
+        .arg(format!("refs/tags/v{VERSION}"))
+        .current_dir(project)
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "не удалось узнать, выпущена ли версия {VERSION}. Проверьте интернет и повторите"
+        )
+        .into());
+    }
+    Ok(!output.stdout.is_empty())
 }
 
 /// Версия в свойствах файла Windows записана двухбайтовыми знаками.

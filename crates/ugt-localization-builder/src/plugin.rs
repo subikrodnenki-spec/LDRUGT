@@ -1,7 +1,7 @@
 //! Перевод через мод. Строки, которые UGT нашёл в файлах игры, переводятся
 //! заранее и достаются моду готовыми. Остальные он присылает во время игры.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 use ugt_core::{
@@ -229,6 +229,8 @@ impl Localizer<'_> {
             adapter,
             &subject.version,
             &strings,
+            // Размеры надписей во время игры подбирает мод.
+            &HashMap::new(),
             &patch,
             load_model,
             tracker,

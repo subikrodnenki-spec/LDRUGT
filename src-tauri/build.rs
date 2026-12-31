@@ -1,4 +1,6 @@
 fn main() {
+    // Tauri за значками не следит, и в программе остался бы старый.
+    println!("cargo:rerun-if-changed=icons");
     // Команды, перечисленные здесь, окно может вызвать только с явного
     // разрешения в capabilities/main.json.
     let commands = &[

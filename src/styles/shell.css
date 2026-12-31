@@ -36,11 +36,9 @@ body,
   letter-spacing: 0.01em;
 }
 
-/* Кролик тёмный, а полоса ещё темнее: чуть осветляем. */
 .brand img {
   width: 1.75rem;
   height: 1.75rem;
-  filter: brightness(1.5);
 }
 
 .window-buttons {
@@ -447,7 +445,6 @@ body,
 .starting img {
   width: 6rem;
   height: 6rem;
-  filter: brightness(1.5);
 }
 
 .starting progress {

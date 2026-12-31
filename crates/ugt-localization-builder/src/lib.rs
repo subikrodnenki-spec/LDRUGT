@@ -7,7 +7,7 @@ mod patch;
 mod plugin;
 mod progress;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -15,18 +15,22 @@ use std::sync::atomic::AtomicBool;
 use serde::Serialize;
 use thiserror::Error;
 use ugt_backup::{BackupError, OriginalFiles};
+use ugt_core::layout::Room;
 use ugt_core::{
     BuiltFile, CancelToken, Cast, DiskFiles, Engine, Game, GameFiles, GameId, Installation, JobId,
-    JobState, LocalizationStore, LocalizeError, ScanReport, SourceString, StorageError, Support,
-    TextAdapter, Translations, VersionId,
+    JobState, LocalizationStore, LocalizeError, Origin, ReviewStatus, ScanReport, SourceString,
+    StorageError, StringId, Support, TextAdapter, Translations, VersionId,
 };
 use ugt_game_scanner::{ScanError, Scanner};
 use ugt_plugin_bridge::{PackageSource, PluginError};
 use ugt_translation::{
-    Checker, HISTORY, History, Line, TranslationError, TranslationProvider, Translator, Wish,
-    find_characters, find_terms,
+    Checker, HISTORY, History, Issue, Line, TranslationError, TranslationProvider, Translator,
+    Wish, find_characters, find_terms, fits,
 };
 use uuid::Uuid;
+
+/// Место строк на экране. Известно не у всех игр.
+type Rooms = HashMap<StringId, Room>;
 
 pub use changes::Changes;
 use patch::Patch;
@@ -361,6 +365,7 @@ impl Localizer<'_> {
         if strings.is_empty() {
             return Err(BuildError::NoText);
         }
+        let rooms = adapter.rooms(files, resources)?;
         self.store.save_strings(&subject.version, &strings)?;
         let patch = self.compare(request.game, &subject.version, &strings)?;
 
@@ -375,6 +380,7 @@ impl Localizer<'_> {
             adapter,
             &subject.version,
             &strings,
+            &rooms,
             &patch,
             load_model,
             tracker,
@@ -452,6 +458,7 @@ impl Localizer<'_> {
         adapter: &dyn TextAdapter,
         version: &VersionId,
         strings: &[SourceString],
+        rooms: &Rooms,
         patch: &Patch,
         load_model: &LoadModel<'_>,
         tracker: &mut Tracker<'_>,
@@ -474,16 +481,31 @@ impl Localizer<'_> {
             &|string| adapter.speaker(string),
             best,
         )?;
+        // Прежний перевод мог не поместиться на своё место. Модель всё равно
+        // понадобится новым строкам, заодно она сделает короче и его.
+        let will_translate = !request.known_only && recalled.iter().any(Option::is_none);
+        let mut long = HashSet::new();
         for (string, known) in strings.iter().zip(recalled) {
-            if let Some(known) = known {
-                summary.with_issues += usize::from(known.issue.is_some());
-                summary.recalled(known.origin);
+            if let Some(mut known) = known {
+                let is_draft =
+                    known.origin == Origin::Model && known.status != ReviewStatus::Reviewed;
+                let is_long = (rooms.get(&string.id)).is_some_and(|room| !fits(&known.text, *room));
+                if is_draft && is_long {
+                    let describe = || Issue::Length.describe().to_owned();
+                    known.issue.get_or_insert_with(describe);
+                }
+                if is_draft && is_long && will_translate {
+                    long.insert(&string.id);
+                } else {
+                    summary.with_issues += usize::from(known.issue.is_some());
+                    summary.recalled(known.origin);
+                }
                 translations.insert(string.id.clone(), known.text.clone());
                 remembered.push((string, known));
             }
         }
         self.store.save_translations(game, version, &remembered)?;
-        tracker.advance(remembered.len(), strings.len())?;
+        tracker.advance(remembered.len() - long.len(), strings.len())?;
         if remembered.len() == strings.len() || request.known_only {
             summary.left = strings.len() - remembered.len();
             return Ok(translations);
@@ -499,6 +521,8 @@ impl Localizer<'_> {
                 adapter,
                 version,
                 strings,
+                rooms,
+                &long,
                 patch,
                 &*model,
                 tracker,
@@ -527,6 +551,8 @@ impl Localizer<'_> {
         adapter: &dyn TextAdapter,
         version: &VersionId,
         strings: &[SourceString],
+        rooms: &Rooms,
+        long: &HashSet<&StringId>,
         patch: &Patch,
         model: &dyn TranslationProvider,
         tracker: &mut Tracker<'_>,
@@ -542,8 +568,11 @@ impl Localizer<'_> {
                 text: &string.text,
                 scene: adapter.scene(string),
                 speaker: adapter.speaker(string),
-                known: ready.get(&string.id).map(String::as_str),
+                known: (ready.get(&string.id))
+                    .filter(|_| !long.contains(&string.id))
+                    .map(String::as_str),
                 rejected: None,
+                room: rooms.get(&string.id).copied(),
             })
             .collect();
         let title = self.store.game(game)?.title;

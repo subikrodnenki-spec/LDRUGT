@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::layout::Room;
 use crate::{InspectError, TextResource};
 
 /// Постоянный номер строки: файл и место в нём. От текста не зависит, поэтому
@@ -187,6 +188,15 @@ pub trait TextAdapter: Send + Sync {
         files: &dyn GameFiles,
         resources: &[TextResource],
     ) -> Result<Vec<SourceString>, LocalizeError>;
+
+    /// Место строк на экране, если его видно по самой игре.
+    fn rooms(
+        &self,
+        _files: &dyn GameFiles,
+        _resources: &[TextResource],
+    ) -> Result<HashMap<StringId, Room>, LocalizeError> {
+        Ok(HashMap::new())
+    }
 
     /// Собирает только те файлы, в которых что-то переведено. Строки без
     /// перевода остаются как были.

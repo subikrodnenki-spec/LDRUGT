@@ -1,5 +1,6 @@
 //! Шрифты GameMaker: в `data.win` лежат уже нарисованные буквы, а рядом
-//! записано, какие. Заменить такой шрифт файлом нельзя, можно только проверить.
+//! записано, какие. Недостающие русские буквы дорисовывает
+//! `ugt-gamemaker-adapter`, а здесь видно, где их не хватает.
 
 use std::collections::HashSet;
 
@@ -14,7 +15,7 @@ const MAX_SECTIONS: usize = 64;
 const MAX_SECTION: usize = 64 << 20;
 
 /// `None`: файл устроен необычно, и что в нём за шрифты, неизвестно.
-pub fn game_maker_fonts(files: &dyn GameFiles) -> Result<Option<Vec<GameFont>>, InspectError> {
+pub fn fonts(files: &dyn GameFiles) -> Result<Option<Vec<GameFont>>, InspectError> {
     let Some((start, section)) = section(files, *b"FONT")? else {
         return Ok(None);
     };
@@ -23,6 +24,12 @@ pub fn game_maker_fonts(files: &dyn GameFiles) -> Result<Option<Vec<GameFont>>, 
     };
     let mut fonts = Vec::new();
     for (name_at, letters) in found {
+        // Шрифты с одними цифрами или иероглифами английский текст не
+        // показывают, и русские буквы в них не нужны.
+        let has = |letter| letters.contains(&letter);
+        if !"ABC".chars().all(has) || has('あ') {
+            continue;
+        }
         let Some(name) = name(files, name_at)? else {
             return Ok(None);
         };
@@ -162,7 +169,7 @@ mod tests {
     fn fonts(bytes: &[u8]) -> Option<Vec<GameFont>> {
         let dir = tempfile::tempdir().expect("временная папка");
         fs::write(dir.path().join(FILE), bytes).expect("файл пишется");
-        game_maker_fonts(&DiskFiles { root: dir.path() }).expect("файл читается")
+        super::fonts(&DiskFiles { root: dir.path() }).expect("файл читается")
     }
 
     #[test]
@@ -173,7 +180,11 @@ mod tests {
             replacement: None,
         };
         assert_eq!(
-            fonts(&data(&[("small", "ABCЯ"), ("big", RUSSIAN)])),
+            fonts(&data(&[
+                ("small", "ABCЯ"),
+                ("big", &format!("ABC{RUSSIAN}")),
+                ("digits", "0123")
+            ])),
             Some(vec![font("small", false), font("big", true)])
         );
     }

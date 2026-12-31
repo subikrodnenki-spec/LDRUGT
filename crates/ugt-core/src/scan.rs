@@ -74,6 +74,10 @@ pub enum TextFormat {
     UnrealFonts,
     /// Таблица языка GameMaker: текст на двух языках через `|`.
     GameMakerTable,
+    /// Файл языка игры GameMaker: `"ключ": "текст"`.
+    GameMakerLanguage,
+    /// Файл `data.win`: в нём и текст, и шрифты игры.
+    GameMakerData,
     /// Архив Godot, отдельный или внутри программы.
     GodotArchive,
     /// Скомпилированный сценарий Ren'Py.
@@ -103,6 +107,8 @@ impl TextFormat {
             Self::UnrealText => "unreal_text",
             Self::UnrealFonts => "unreal_fonts",
             Self::GameMakerTable => "game_maker_table",
+            Self::GameMakerLanguage => "game_maker_language",
+            Self::GameMakerData => "game_maker_data",
             Self::GodotArchive => "godot_archive",
             Self::RenpyScript => "renpy_script",
             Self::RenpyArchive => "renpy_archive",

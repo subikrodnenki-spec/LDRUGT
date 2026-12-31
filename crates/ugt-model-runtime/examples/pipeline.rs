@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
+use ugt_core::layout::Room;
 use ugt_core::{Cast, Rules};
 use ugt_model_runtime::{BOOSTER, LlamaModel, ModelPackage, Pace, SMART};
 use ugt_translation::{
@@ -76,13 +77,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let file = arguments.next().ok_or("укажите файл со строками")?;
     let skip = arguments.next().map_or(Ok(0), |number| number.parse())?;
     let take = arguments.next().map_or(Ok(400), |number| number.parse())?;
-    let rows: Vec<(String, String, Option<String>)> =
-        serde_json::from_str(&std::fs::read_to_string(&file)?)?;
+    type Row = (String, String, Option<String>, Option<(usize, usize)>);
+    let rows: Vec<Row> = serde_json::from_str(&std::fs::read_to_string(&file)?)?;
     let all: Vec<_> = rows
         .iter()
-        .map(|(text, scene, speaker)| Line {
+        .map(|(text, scene, speaker, room)| Line {
             scene,
             speaker: speaker.as_deref(),
+            room: room.map(|(width, rows)| Room { width, rows }),
             ..Line::new(text)
         })
         .collect();

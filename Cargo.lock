@@ -4890,7 +4890,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-app"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -4931,7 +4931,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-asset-extractor"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "lz4_flex",
  "memchr",
@@ -4945,7 +4945,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-backup"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -4958,7 +4958,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-catalog"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "base64 0.23.1",
  "reqwest",
@@ -4973,7 +4973,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-core"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -4983,7 +4983,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-database"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "rusqlite",
  "rusqlite_migration",
@@ -4999,7 +4999,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-download"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "reqwest",
  "sha2 0.10.9",
@@ -5011,7 +5011,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-editor"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -5026,7 +5026,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-font-engine"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -5038,7 +5038,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-game-scanner"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "sha2 0.10.9",
  "tempfile",
@@ -5057,8 +5057,11 @@ dependencies = [
 
 [[package]]
 name = "ugt-gamemaker-adapter"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
+ "image",
+ "regex",
+ "serde_json",
  "tempfile",
  "ugt-core",
  "ugt-font-engine",
@@ -5066,7 +5069,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-godot-adapter"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "regex",
  "ruzstd",
@@ -5078,7 +5081,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-localization-builder"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -5107,7 +5110,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-model-runtime"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "ct2rs",
  "ct2rs-sys",
@@ -5130,7 +5133,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-plugin-bridge"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "form_urlencoded",
  "memchr",
@@ -5150,7 +5153,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-renpy-adapter"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "flate2",
  "regex",
@@ -5162,7 +5165,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-report"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "arboard",
  "image",
@@ -5172,7 +5175,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-rpgmaker-adapter"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "flate2",
  "regex",
@@ -5184,7 +5187,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-sharing"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "serde",
  "serde_json",
@@ -5200,7 +5203,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-steam"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "reqwest",
  "serde",
@@ -5213,7 +5216,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-translation"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "regex",
  "thiserror 2.0.21",
@@ -5223,7 +5226,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-unity-adapter"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "memchr",
  "rayon",
@@ -5237,7 +5240,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-unreal-adapter"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "flate2",
  "lz4_flex",
@@ -5252,7 +5255,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-unreal3-adapter"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "dirs",
  "flate2",
@@ -5265,7 +5268,7 @@ dependencies = [
 
 [[package]]
 name = "ugt-update"
-version = "0.1.8"
+version = "0.1.9"
 dependencies = [
  "base64 0.23.1",
  "ed25519-dalek",

@@ -11,10 +11,12 @@ namespace Ugt
     {
         private const float Smallest = 0.5f;
         private const int Limit = 2000;
-        // Сколько места занимал английский, если он вылезал из рамки, иначе ноль.
-        // Измерение заново раскладывает надпись, поэтому ответ запоминается.
-        private static readonly Dictionary<TMP_Text, KeyValuePair<string, float>> Loose =
+        // Насколько можно уменьшить надпись с таким текстом. Измерение заново
+        // раскладывает её, поэтому ответ запоминается.
+        private static readonly Dictionary<TMP_Text, KeyValuePair<string, float>> Known =
             new Dictionary<TMP_Text, KeyValuePair<string, float>>();
+        // Самый мелкий размер букв, который задала игра. Ноль: размер подбирает мод.
+        private static readonly Dictionary<TMP_Text, float> Lowest = new Dictionary<TMP_Text, float>();
 
         /// Возвращает true, если размер букв изменён.
         public static bool Shrink(TMP_Text text)
@@ -25,16 +27,9 @@ namespace Ugt
             // Всё, что видно по строкам, нужно узнать до измерения английского.
             var isNarrow = IsTorn(text) || IsTooWide(text, box.width);
             if (!isNarrow && !spills) return false;
-            var smallest = Smallest;
-            if (!isNarrow)
-            {
-                var height = text.preferredHeight;
-                var room = LooseHeight(text, box.width, box.height) * Label.Extra;
-                // Размер, при котором русский займёт не больше места, чем
-                // английский с запасом. Высота меняется как квадрат размера.
-                if (room > 0) smallest = Mathf.Clamp((float)Math.Sqrt(room / height), Smallest, 1);
-                if (smallest > 0.97f) return false;
-            }
+            var lowest = GameLowest(text);
+            var smallest = isNarrow ? Limited(text, lowest) : Least(text, box.width, box.height, lowest);
+            if (smallest > 0.97f) return false;
             if (!text.enableAutoSizing)
             {
                 text.fontSizeMax = text.fontSize;
@@ -66,18 +61,45 @@ namespace Ugt
             return false;
         }
 
-        // Английский тоже вылезал из рамки: место игра отводит по-своему.
-        private static float LooseHeight(TMP_Text text, float width, float height)
+        // Если английский тоже вылезал из рамки, место игра отводит по-своему, и
+        // русскому хватит места английского с запасом.
+        private static float Least(TMP_Text text, float width, float height, float lowest)
         {
             var english = Original.Of(text);
-            if (string.IsNullOrEmpty(english) || height < 1) return 0;
+            if (string.IsNullOrEmpty(english) || height < 1) return Limited(text, lowest);
+            var key = english + "\0" + text.text;
             KeyValuePair<string, float> known;
-            if (Loose.TryGetValue(text, out known) && known.Key == english) return known.Value;
-            if (Loose.Count > Limit) Loose.Clear();
-            var shown = Original.Height(text, english, true, width);
-            if (shown <= height * Label.Loose) shown = 0;
-            Loose[text] = new KeyValuePair<string, float>(english, shown);
-            return shown;
+            if (Known.TryGetValue(text, out known) && known.Key == key) return known.Value;
+            var russian = text.preferredHeight;
+            var shown = Original.SmallestHeight(text, english, width, lowest);
+            var least = Limited(text, lowest);
+            if (shown > height * Label.Loose)
+            {
+                if (lowest > 0) russian = Original.SmallestHeight(text, text.text, width, lowest);
+                // Высота меняется как квадрат размера.
+                least = Mathf.Clamp((float)Math.Sqrt(shown * Label.Extra / russian), Smallest, 1);
+                if (lowest > 0) least *= lowest / text.fontSizeMax;
+            }
+            if (Known.Count > Limit) Known.Clear();
+            Known[text] = new KeyValuePair<string, float>(key, least);
+            return least;
+        }
+
+        private static float GameLowest(TMP_Text text)
+        {
+            float lowest;
+            if (Lowest.TryGetValue(text, out lowest)) return lowest;
+            if (Lowest.Count > Limit) Lowest.Clear();
+            return Lowest[text] = text.enableAutoSizing ? text.fontSizeMin : 0;
+        }
+
+        /// До какой доли самого крупного размера уменьшать. Часто игра разрешает
+        /// размеры от 18 до 72, и половины крупного мало: на экране буквы мелкие.
+        private static float Limited(TMP_Text text, float lowest)
+        {
+            return lowest > 0 && text.fontSizeMax > 0
+                ? Mathf.Clamp(lowest * Label.Lower / text.fontSizeMax, 0, Smallest)
+                : Smallest;
         }
 
         // Конец надписи заменён многоточием или отброшен.

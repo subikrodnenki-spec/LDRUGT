@@ -55,6 +55,38 @@ pub fn wrap(text: &str, limit: usize) -> Vec<Vec<String>> {
         .collect()
 }
 
+/// Сколько строк займёт обычный текст без кодов.
+#[must_use]
+pub fn rows(text: &str, width: usize) -> usize {
+    wrap(text, width).iter().map(Vec::len).sum()
+}
+
+/// Место строки на экране.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Room {
+    /// Знаков в строке.
+    pub width: usize,
+    pub rows: usize,
+}
+
+impl Room {
+    /// Поместится ли текст без кодов.
+    #[must_use]
+    pub fn fits(self, text: &str) -> bool {
+        rows(text, self.width) <= self.rows && (self.rows > 1 || text.chars().count() <= self.width)
+    }
+
+    /// Сколько знаков войдёт вместе с потерями на переносах.
+    #[must_use]
+    pub const fn about(self) -> usize {
+        if self.rows == 1 {
+            self.width
+        } else {
+            self.width * self.rows * 85 / 100
+        }
+    }
+}
+
 /// Соединяет вручную перенесённые строки в сплошной текст.
 ///
 /// Перенос считается вынужденным, если строка почти заняла всю ширину или
@@ -100,6 +132,15 @@ pub fn typical_width(mut lengths: Vec<usize>, default: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn room_counts_rows_and_letters() {
+        let label = Room { width: 7, rows: 1 };
+        assert!(label.fits("ОЗ 1/2") && !label.fits("Здоровье"));
+        let window = Room { width: 10, rows: 2 };
+        assert!(window.fits("Привет, друг мой") && !window.fits("Да\nНет\nНе знаю"));
+        assert_eq!((label.about(), window.about()), (7, 17));
+    }
 
     #[test]
     fn codes_take_no_space_but_names_do() {

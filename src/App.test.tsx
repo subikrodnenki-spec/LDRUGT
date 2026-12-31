@@ -820,6 +820,18 @@ test("установленный мод можно поставить занов
   await waitFor(() => expect(start).toHaveBeenCalledOnce());
 });
 
+test("перевод в файлах игры тоже можно обновить", async () => {
+  const start = vi.fn();
+  mockCommands({ ...gamePage(() => "2026-12-22T10:00:00.000Z"), start_localization: start });
+  render(<App />);
+
+  fireEvent.click(await screen.findByText("Подземелье"));
+  const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Обновить перевод" });
+  await waitFor(() => expect(button.disabled).toBe(false));
+  fireEvent.click(button);
+  await waitFor(() => expect(start).toHaveBeenCalledOnce());
+});
+
 test("видно, есть ли в шрифтах игры русские буквы и чем их заменили", async () => {
   const fonts: Fonts = {
     kind: "checked",

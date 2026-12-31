@@ -21,6 +21,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{PoisonError, RwLock};
 
 use thiserror::Error;
+use ugt_core::layout::Room;
 use ugt_core::{Cast, Origin, ReviewStatus, Rules, StoredTranslation};
 
 pub use cast::find_characters;
@@ -29,7 +30,7 @@ pub use gender::is_fixed;
 pub use lines::{HISTORY, History, LineRequest, Previous};
 use phrase::Part;
 pub use polish::common as button_word;
-pub use rules::{Checker, has_term};
+pub use rules::{Checker, fits, has_term};
 use shout::Names;
 pub use shout::loud;
 use whole::Work;
@@ -111,6 +112,8 @@ pub struct Line<'a> {
     pub known: Option<&'a str>,
     /// Прежний перевод, который не понравился пользователю.
     pub rejected: Option<&'a str>,
+    /// Место строки на экране, если оно известно.
+    pub room: Option<Room>,
 }
 
 impl<'a> Line<'a> {
@@ -122,6 +125,7 @@ impl<'a> Line<'a> {
             speaker: None,
             known: None,
             rejected: None,
+            room: None,
         }
     }
 }
@@ -268,6 +272,7 @@ impl<'a> Translator<'a> {
                     Some(source.to_owned())
                 } else {
                     rules::whole_term(&self.rules.terms, source)
+                        .or_else(|| self.short(&lines[index]))
                         .or_else(|| polish::common(source))
                         .or_else(|| rules::whole_term(&self.rules.found, source))
                 };
@@ -311,7 +316,8 @@ impl<'a> Translator<'a> {
             for (index, translated) in portion.iter().zip(&mut translated) {
                 let line = &lines[*index];
                 if translated.issue.is_none() && translated.text != line.text {
-                    translated.issue = checker.issue(line.text, line.speaker, &translated.text);
+                    translated.issue =
+                        checker.issue(line.text, line.speaker, line.room, &translated.text);
                 }
             }
             if ready(portion.iter().copied().zip(translated).collect()) != Wish::Continue {
@@ -319,6 +325,16 @@ impl<'a> Translator<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Короткий перевод надписи, если места мало и пользователь не записал в
+    /// словарь своего слова.
+    fn short(&self, line: &Line<'_>) -> Option<String> {
+        line.room.filter(|room| room.rows == 1)?;
+        let translation = polish::short(line.text)?;
+        let has_own_word =
+            (self.rules.terms.iter()).any(|term| rules::has_term(line.text, &term.source));
+        (!has_own_word).then_some(translation)
     }
 
     fn translate_phrases(&mut self, sources: &[&str]) -> Result<Vec<Translated>, TranslationError> {

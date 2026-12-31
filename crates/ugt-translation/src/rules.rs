@@ -1,6 +1,7 @@
 //! Всё, что можно проверить в переводе, зная игру: род персонажей, словарь и
 //! длину строки.
 
+use ugt_core::layout::Room;
 use ugt_core::{
     Cast, GameId, LengthLimits, LocalizationStore, Origin, Recalled, ReviewStatus, Rules,
     SourceString, StorageError, StoredTranslation, Term,
@@ -28,7 +29,13 @@ pub struct Checker<'a> {
 impl Checker<'_> {
     /// Самое важное из того, что не так с переводом.
     #[must_use]
-    pub fn issue(&self, source: &str, speaker: Option<&str>, translation: &str) -> Option<Issue> {
+    pub fn issue(
+        &self,
+        source: &str,
+        speaker: Option<&str>,
+        room: Option<Room>,
+        translation: &str,
+    ) -> Option<Issue> {
         check(source, translation)
             .or_else(|| {
                 gender::is_wrong(source, translation, speaker, self.cast).then_some(Issue::Gender)
@@ -38,7 +45,11 @@ impl Checker<'_> {
                     .then_some(Issue::Term)
             })
             .or_else(|| {
-                is_too_long(&self.rules.length, source, translation).then_some(Issue::Length)
+                let is_long = match room {
+                    Some(room) => !fits(translation, room),
+                    None => is_too_long(&self.rules.length, source, translation),
+                };
+                is_long.then_some(Issue::Length)
             })
     }
 
@@ -60,7 +71,7 @@ impl Checker<'_> {
         } else if found.origin == Origin::Model && is_outdated(source, &found.text) {
             return None;
         } else {
-            let issue = self.issue(source, speaker, &found.text);
+            let issue = self.issue(source, speaker, None, &found.text);
             if issue.is_some_and(Issue::is_fatal) {
                 return None;
             }
@@ -248,6 +259,18 @@ pub fn longest_allowed(limits: &LengthLimits, source: &str) -> usize {
     (source * percent / 100).max(ALWAYS_FITS)
 }
 
+/// Сколько знаков перевода видно на экране во всех строках вместе.
+pub fn visible(text: &str) -> usize {
+    text.lines().map(|line| plain(line).chars().count()).sum()
+}
+
+/// Помещается ли перевод на своё место, если оно известно.
+#[must_use]
+pub fn fits(translation: &str, room: Room) -> bool {
+    let lines: Vec<_> = translation.lines().map(plain).collect();
+    room.fits(&lines.join("\n"))
+}
+
 /// Перенос начинает новую строку на экране, поэтому считается самая длинная.
 pub fn widest_line(text: &str) -> usize {
     text.lines()
@@ -267,6 +290,20 @@ mod tests {
             source: source.to_owned(),
             translation: translation.map(str::to_owned),
         }
+    }
+
+    #[test]
+    fn known_room_is_stricter_than_the_usual_limit() {
+        let (cast, rules) = (Cast::default(), Rules::default());
+        let checker = Checker {
+            cast: &cast,
+            rules: &rules,
+        };
+        let issue = |room, translation| checker.issue("End Program", None, room, translation);
+        let room = Some(Room { width: 16, rows: 1 });
+        assert_eq!(issue(None, "Завершить программу"), None);
+        assert_eq!(issue(room, "Завершить программу"), Some(Issue::Length));
+        assert_eq!(issue(room, "Выход"), None);
     }
 
     #[test]
@@ -359,7 +396,7 @@ mod tests {
             ("Potion {0}", "Отвар", Some(Issue::LostVariable)),
         ] {
             assert_eq!(
-                checker.issue(source, None, translation),
+                checker.issue(source, None, None, translation),
                 issue,
                 "{translation}"
             );

@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
 using BepInEx.Logging;
 using Object = UnityEngine.Object;
 
@@ -76,7 +77,8 @@ namespace Ugt
                 var name = Members.Get(font, "name") as string ?? "";
                 object added;
                 if (!created.TryGetValue(name, out added) || (Object)added == null)
-                    created[name] = added = Create(font, Path.Combine(folder, file), letters);
+                    created[name] = added = Create(font, Path.Combine(folder, file), letters, false)
+                        ?? Create(font, Path.Combine(folder, file), letters, true);
                 if (spare == null)
                 {
                     spare = Activator.CreateInstance(font.GetType().GetProperty("fallbackFontAssetTable").PropertyType);
@@ -117,11 +119,11 @@ namespace Ugt
             return false;
         }
 
-        private static object Create(object font, string path, Letters letters)
+        private static object Create(object font, string path, Letters letters, bool isSmooth)
         {
             if (!File.Exists(path)) throw new FileNotFoundException(path);
             var mode = Members.Get(font, "atlasRenderMode");
-            var smooth = mode == null || mode.ToString().Contains("SDF");
+            var smooth = isSmooth || mode == null || mode.ToString().Contains("SDF");
             var face = Members.Get(font, "faceInfo");
             foreach (var method in font.GetType().GetMethods())
             {
@@ -136,7 +138,17 @@ namespace Ugt
                 values[4] = values[5] = 1024;
                 values[6] = Enum.Parse(kinds[6].ParameterType, "Dynamic");
                 if (kinds.Length > 7) values[7] = true;
-                var created = method.Invoke(null, values);
+                object created;
+                try
+                {
+                    created = method.Invoke(null, values);
+                }
+                catch (TargetInvocationException)
+                {
+                    // Для шрифта с резкими краями в игре нет подходящего рисования.
+                    if (!smooth) return null;
+                    throw;
+                }
                 if (created == null) break;
                 Members.Set(created, "name", "UGT " + Path.GetFileNameWithoutExtension(path));
                 var flags = created.GetType().GetProperty("hideFlags");

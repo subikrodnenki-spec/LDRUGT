@@ -103,7 +103,7 @@ namespace Ugt
         {
             var letters = new Letters(font);
             var file = letters.Similar();
-            var created = Create(font, Path.Combine(folder, file));
+            var created = Create(font, Path.Combine(folder, file), false) ?? Create(font, Path.Combine(folder, file), true);
             var scale = letters.Height('H') / Math.Max(new Letters(created).Height('H'), 0.01f);
             if (scale > 0.5f && scale < 2)
             {
@@ -131,11 +131,11 @@ namespace Ugt
 
         // Набор параметров `CreateFontAsset` в разных версиях одинаковый, но
         // часть его типов переезжала из библиотеки в библиотеку.
-        private static TMP_FontAsset Create(TMP_FontAsset original, string path)
+        private static TMP_FontAsset Create(TMP_FontAsset original, string path, bool isSmooth)
         {
             if (!File.Exists(path)) throw new FileNotFoundException(path);
             var mode = Reflect.Member(original, "atlasRenderMode");
-            var smooth = mode == null || mode.ToString().Contains("SDF");
+            var smooth = isSmooth || mode == null || mode.ToString().Contains("SDF");
             var points = smooth ? 90 : (int)Reflect.Number(Reflect.Member(original, "faceInfo"), "pointSize");
             var padding = smooth ? 9 : Math.Max((int)Reflect.Number(original, "atlasPadding"), 1);
             foreach (var method in typeof(TMP_FontAsset).GetMethods(BindingFlags.Public | BindingFlags.Static))
@@ -151,7 +151,17 @@ namespace Ugt
                 values[4] = values[5] = 1024;
                 values[6] = Enum.Parse(kinds[6].ParameterType, "Dynamic");
                 if (kinds.Length > 7) values[7] = true;
-                var created = method.Invoke(null, values) as TMP_FontAsset;
+                TMP_FontAsset created;
+                try
+                {
+                    created = method.Invoke(null, values) as TMP_FontAsset;
+                }
+                catch (TargetInvocationException)
+                {
+                    // Для шрифта с резкими краями в игре нет подходящего рисования.
+                    if (!smooth) return null;
+                    throw;
+                }
                 if (created == null) break;
                 created.name = "UGT " + Path.GetFileNameWithoutExtension(path);
                 created.hideFlags = HideFlags.HideAndDontSave;

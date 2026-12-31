@@ -1,5 +1,8 @@
 //! Старые RPG Maker, Unreal Engine, Godot и GameMaker от проверки до возврата оригинала.
 
+#[path = "../../ugt-gamemaker-adapter/tests/sample/mod.rs"]
+mod game_maker;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -214,5 +217,17 @@ fn game_maker_language_table() {
             ),
         ],
         &["language/engLanguage/ui.jn"],
+    );
+}
+
+#[test]
+fn game_maker_data_file() {
+    cycle(
+        Engine::GameMaker,
+        &[
+            ("Game.exe", b""),
+            ("data.win", &game_maker::data(game_maker::Kind::Usual)),
+        ],
+        &["data.win"],
     );
 }

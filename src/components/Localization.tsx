@@ -59,6 +59,8 @@ const IN_PLACE_OF_ENGLISH = [
   "unreal_archive",
   "unreal_text",
   "game_maker_table",
+  "game_maker_language",
+  "game_maker_data",
 ];
 
 /** Русификация игры и возврат оригинала. */
@@ -155,11 +157,11 @@ export function Localization({
       <ActionTile icon="edit" title="Исправить перевод" onClick={onEdit}>
         Фразы, словарь и имена
       </ActionTile>
-      {translated && usesMod && !update && !lost && !canRedo && (
+      {translated && !update && !lost && !canRedo && !canFinish && (
         <ActionTile
           icon="refresh"
           title="Обновить перевод"
-          disabled={pending}
+          disabled={pending || (!usesMod && modelError !== null)}
           onClick={() => run(() => startLocalization(game.id, true))}
         >
           После новой версии LDRUGT. Ваши правки останутся

@@ -12,6 +12,7 @@ use std::thread;
 use std::time::Duration;
 
 use ugt_core::Term;
+use ugt_core::layout::Room;
 
 use crate::lines::{self, History, LineRequest, Previous};
 use crate::shout::{self, Names};
@@ -315,9 +316,16 @@ impl Shared<'_> {
         if let Some(long) = first.as_ref().filter(|_| way == Way::Shorter) {
             let source = self.work.lines[index].text;
             let limits = &self.work.checker.rules.length;
+            let room = self.work.lines[index].room;
             request.rejected = vec![Some(self.show_translation(source, &long.text))];
-            request.at_most = Some(rules::longest_allowed(limits, source));
+            request.at_most =
+                Some(room.map_or_else(|| rules::longest_allowed(limits, source), Room::about));
         }
+        // Если место известно, важны все строки, иначе самая длинная.
+        let length = |text: &str| match self.work.lines[index].room {
+            Some(_) => rules::visible(text),
+            None => rules::widest_line(text),
+        };
         let answer = self.ask(&request)?.pop().unwrap_or_default();
         if self.stop.load(Ordering::Relaxed) {
             return Ok(None);
@@ -329,7 +337,7 @@ impl Shared<'_> {
             (Some(first), Some(second))
                 if first.issue == Some(Issue::Length)
                     && second.issue == first.issue
-                    && rules::widest_line(&second.text) < rules::widest_line(&first.text) =>
+                    && length(&second.text) < length(&first.text) =>
             {
                 Some(second)
             }
@@ -370,7 +378,10 @@ impl Shared<'_> {
         let source = self.work.names.quiet(line.text);
         let text = gender::fix_names(&source, &text, self.work.checker.cast);
         let text = polish::keep_letters_at_numbers(&source, text);
-        let issue = self.work.checker.issue(&source, line.speaker, &text);
+        let issue = self
+            .work
+            .checker
+            .issue(&source, line.speaker, line.room, &text);
         let text = shout::raise(line.text, text);
         Some(Translated { text, issue })
     }

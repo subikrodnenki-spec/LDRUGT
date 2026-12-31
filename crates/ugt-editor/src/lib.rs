@@ -222,7 +222,7 @@ impl Editor<'_> {
         let string = row.to_source();
         let speaker = self.adapter.and_then(|adapter| adapter.speaker(&string));
         Checker { cast, rules }
-            .issue(&row.source, speaker, row.translation.as_deref()?)
+            .issue(&row.source, speaker, None, row.translation.as_deref()?)
             .map(|issue| issue.describe().to_owned())
     }
 
