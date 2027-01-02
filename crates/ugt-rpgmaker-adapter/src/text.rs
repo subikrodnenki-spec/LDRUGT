@@ -6,6 +6,7 @@ use std::mem;
 use serde_json::value::Index;
 use serde_json::{Value, json};
 
+use ugt_core::NameTag;
 use ugt_core::layout::{join, visible_length, wrap};
 
 /// Файлы базы данных движка: массивы объектов с одинаковыми полями.
@@ -40,6 +41,8 @@ mod code {
 /// Ширина окон в знаках.
 #[derive(Debug, Clone, Copy)]
 pub struct Widths {
+    /// К сообщениям боя, которые игра приклеивает к имени, добавляется пробел.
+    pub is_japanese: bool,
     pub message: usize,
     /// Окно с портретом говорящего уже обычного.
     pub message_with_face: usize,
@@ -48,6 +51,7 @@ pub struct Widths {
 
 /// Без ограничений: для подсчёта строк ширина не важна.
 pub const UNLIMITED: Widths = Widths {
+    is_japanese: false,
     message: usize::MAX / 100,
     message_with_face: usize::MAX / 100,
     description: usize::MAX / 100,
@@ -113,11 +117,26 @@ pub fn visit(
         _ => {
             for (id, record) in items(json) {
                 for field in DATABASE_FIELDS {
+                    let old = record[field].clone();
                     walker.short(record, field, &format!("{id}/{field}"), None);
+                    if widths.is_japanese && field.starts_with("message") && record[field] != old {
+                        continue_name(&mut record[field]);
+                    }
                 }
                 walker.description(record, &format!("{id}/description"));
             }
         }
+    }
+}
+
+/// «は倒れた！» игра ставит вплотную к имени, а по-русски между ними пробел.
+fn continue_name(message: &mut Value) {
+    let Some(text) = message.as_str() else {
+        return;
+    };
+    let mut letters = text.trim_start().chars();
+    if let Some(first) = letters.next() {
+        *message = Value::String(format!(" {}{}", first.to_lowercase(), letters.as_str()));
     }
 }
 
@@ -318,9 +337,11 @@ impl Walker<'_> {
                 .map(|line| line["parameters"][0].as_str().unwrap_or_default()),
             width,
         );
-        let speaker = header.and_then(|header| header["parameters"][4].as_str());
-        let Some(translation) = self.edit(&text, key, speaker.filter(|name| !name.is_empty()))
-        else {
+        let speaker = header
+            .and_then(|header| header["parameters"][4].as_str())
+            .filter(|name| !name.is_empty())
+            .or_else(|| NameTag::find(&text)?.speaker());
+        let Some(translation) = self.edit(&text, key, speaker) else {
             return lines;
         };
 
@@ -332,15 +353,29 @@ impl Walker<'_> {
                 "parameters": [text],
             })
         };
-        let new_lines = wrap(&translation, width).concat();
+        // Имя повторяется в каждом окне. В своей строке оно занимает в окне место,
+        // а плагин рисует его в отдельной рамке, и ширины реплики оно не меняет.
+        let tag = NameTag::find(&translation);
+        let start = tag.map_or_else(String::new, |tag| tag.with(tag.name, ""));
+        let own_line = tag.filter(NameTag::is_apart).map(|_| start.trim_end());
+        let new_lines = wrap(tag.map_or(&*translation, |tag| tag.body), width).concat();
         let mut result = Vec::new();
-        for (window, chunk) in new_lines.chunks(MESSAGE_LINES).enumerate() {
+        for (window, chunk) in new_lines
+            .chunks(MESSAGE_LINES - usize::from(own_line.is_some()))
+            .enumerate()
+        {
             if window > 0
                 && let Some(header) = header
             {
                 result.push(header.clone());
             }
-            result.extend(chunk.iter().cloned().map(command));
+            let mut chunk = chunk.to_vec();
+            if let Some(name) = own_line {
+                chunk.insert(0, name.to_owned());
+            } else if window == 0 || header.is_some() {
+                chunk[0].insert_str(0, &start);
+            }
+            result.extend(chunk.into_iter().map(command));
         }
         result
     }

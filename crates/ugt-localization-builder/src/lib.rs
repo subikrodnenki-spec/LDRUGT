@@ -18,8 +18,8 @@ use ugt_backup::{BackupError, OriginalFiles};
 use ugt_core::layout::Room;
 use ugt_core::{
     BuiltFile, CancelToken, Cast, DiskFiles, Engine, Game, GameFiles, GameId, Installation, JobId,
-    JobState, LocalizationStore, LocalizeError, Origin, ReviewStatus, ScanReport, SourceString,
-    StorageError, StringId, Support, TextAdapter, Translations, VersionId,
+    JobState, Language, LocalizationStore, LocalizeError, Origin, ReviewStatus, ScanReport,
+    SourceString, StorageError, StringId, Support, TextAdapter, Translations, VersionId,
 };
 use ugt_game_scanner::{ScanError, Scanner};
 use ugt_plugin_bridge::{PackageSource, PluginError};
@@ -80,10 +80,18 @@ impl From<PluginError> for BuildError {
     }
 }
 
+/// Быстрая модель обучена только на английском.
+const NEEDS_SMART_MODEL: &str = "эта игра на японском, а с него переводит только умная модель. \
+     Скачайте её на вкладке «Модели» и нажмите «Русифицировать» ещё раз";
 const GAME_IS_GONE: &str = "её файлов нет на диске. Установите игру заново";
 
 /// Столько новых строк бывает в обновлении игры, а не в пропущенных фразах.
 const MANY_NEW_LINES: usize = 100;
+
+fn is_mostly_japanese(strings: &[SourceString]) -> bool {
+    let is_japanese = |string: &&SourceString| Language::of(&string.text) == Language::Japanese;
+    strings.iter().filter(is_japanese).count() * 2 > strings.len()
+}
 
 /// Загружает модель перед переводом: до этого она память не занимает.
 pub type LoadModel<'a> = dyn Fn() -> Result<Arc<dyn TranslationProvider>, String> + Sync + 'a;
@@ -516,6 +524,9 @@ impl Localizer<'_> {
         loop {
             let model = load_model().map_err(BuildError::Model)?;
             tracker.check()?;
+            if model.lines().is_none() && is_mostly_japanese(strings) {
+                return Err(BuildError::Model(NEEDS_SMART_MODEL.to_owned()));
+            }
             let result = self.translate_new(
                 request,
                 adapter,

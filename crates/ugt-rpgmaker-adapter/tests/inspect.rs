@@ -91,7 +91,7 @@ fn mz_game_without_www_folder_is_recognized() {
 #[test]
 fn games_without_english_text_are_blocked_with_reason() {
     for (locale, dialogue, reason) in [
-        ("ja_JP", "こんにちは", "нет английского"),
+        ("zh_CN", "你好", "нет английского"),
         ("de_DE", "Guten Tag", "нет английского"),
         ("en_US", "Привет, путник", "уже на русском"),
     ] {
@@ -100,6 +100,16 @@ fn games_without_english_text_are_blocked_with_reason() {
         let blocker = inspect(dir.path()).blocker.expect("есть причина");
         assert!(blocker.contains(reason), "{locale}: {blocker}");
     }
+}
+
+#[test]
+fn japanese_game_can_be_translated() {
+    let dir = tempfile::tempdir().expect("временная папка");
+    game(dir.path(), "ja_JP", "こんにちは、旅の方。", "攻撃する");
+    let findings = inspect(dir.path());
+    assert_eq!(findings.blocker, None);
+    assert_eq!(findings.languages, ["ja"]);
+    assert_eq!(findings.text_lines, Some(3));
 }
 
 #[test]
@@ -156,16 +166,20 @@ fn message_table_is_not_needed_when_the_author_wrote_in_english() {
 }
 
 #[test]
-fn unknown_language_plugin_is_named_in_the_refusal() {
-    let dir = tempfile::tempdir().expect("временная папка");
-    game(dir.path(), "ja_JP", "こんにちは", "攻撃");
-    write(
-        dir.path(),
-        "www/js/plugins.js",
-        r#"var $plugins = [{"name":"Old_Language","status":false},{"name":"My_Localization","status":true}];"#,
-    );
-    let blocker = inspect(dir.path()).blocker.expect("есть причина");
-    assert!(blocker.contains("«My_Localization»"), "{blocker}");
+fn unknown_language_plugin_is_named() {
+    for (dialogue, can_translate) in [("你好", false), ("こんにちは", true)] {
+        let dir = tempfile::tempdir().expect("временная папка");
+        game(dir.path(), "ja_JP", dialogue, "攻撃");
+        write(
+            dir.path(),
+            "www/js/plugins.js",
+            r#"var $plugins = [{"name":"Old_Language","status":false},{"name":"My_Localization","status":true}];"#,
+        );
+        let found = inspect(dir.path());
+        assert_eq!(found.blocker.is_none(), can_translate, "{dialogue}");
+        let text = found.blocker.or(found.caution).expect("есть пояснение");
+        assert!(text.contains("«My_Localization»"), "{text}");
+    }
 }
 
 #[test]

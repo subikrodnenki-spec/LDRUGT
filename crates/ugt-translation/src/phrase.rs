@@ -1,6 +1,7 @@
 //! Деление строки на фразы. Модель обучена на отдельных предложениях и, если
 //! дать ей сразу несколько, часть из них теряет.
 
+use crate::japanese;
 use crate::markup::{self, Piece};
 
 /// Часть строки: либо остаётся как есть, либо переводится.
@@ -149,6 +150,12 @@ fn boundary(text: &str, mut ended: bool) -> Option<usize> {
     let mut word = 0;
     for (index, c) in text.char_indices() {
         let after = index + c.len_utf8();
+        // «Привет！？」Идём»: знаки после конца предложения остаются с ним.
+        if japanese::ends_sentence(c)
+            && !text[after..].starts_with(|next| "。！？!?…」』）♪♥".contains(next))
+        {
+            return Some(after);
+        }
         if !is_ordinary(c) {
             return Some(after);
         }
@@ -194,7 +201,8 @@ fn is_ordinary(c: char) -> bool {
     match c {
         '\n' => false,
         '’' | '‘' | '“' | '”' | '…' | '–' | '—' | '«' | '»' => true,
-        c => c.is_ascii() || c.is_alphabetic() && c < '\u{0250}',
+        '、' | '。' | '！' | '？' | '・' | 'ー' | '「' | '」' | '『' | '』' => true,
+        c => c.is_ascii() || c.is_alphabetic() && c < '\u{0250}' || ugt_core::is_japanese_letter(c),
     }
 }
 

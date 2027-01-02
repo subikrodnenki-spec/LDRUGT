@@ -3,16 +3,19 @@
 
 use std::collections::{HashSet, VecDeque};
 
-use ugt_core::{Character, Gender, Term};
+use ugt_core::layout::width;
+use ugt_core::{Character, Gender, Language, Term};
 
 use crate::colors::Colors;
 use crate::pauses::Pauses;
 use crate::shout::Names;
-use crate::{Issue, Line, braces, check, markup};
+use crate::{Issue, Line, braces, check, japanese, markup, speaker};
 
 /// Строки, которые переводятся вместе: они помогают понять друг друга.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LineRequest {
+    /// С какого языка переводить эти строки.
+    pub language: Language,
     /// Название игры.
     pub game: String,
     /// Главный герой, если известно, кто он.
@@ -80,6 +83,7 @@ struct Known {
 
 impl History {
     pub fn add(&mut self, source: &str, translation: &str) {
+        let (source, translation) = speaker::bodies(source, translation);
         if !self.sources.insert(source.to_owned()) {
             return;
         }
@@ -92,7 +96,7 @@ impl History {
             source: source.to_owned(),
             translation: translation.to_owned(),
             words: words(source).collect(),
-            is_short: source.chars().count() <= LONGEST_EXAMPLE,
+            is_short: width(source) <= LONGEST_EXAMPLE,
         });
     }
 
@@ -139,6 +143,13 @@ impl History {
 
 /// Значимые слова: без тегов, предлогов и чисел.
 fn words(text: &str) -> impl Iterator<Item = String> {
+    if japanese::is_japanese(text) {
+        let words: Vec<_> = japanese::words(text)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        return words.into_iter();
+    }
     let words: Vec<_> = markup::split(text)
         .into_iter()
         .filter_map(|piece| match piece {
@@ -179,20 +190,22 @@ pub fn show_pair(source: &str, translation: Option<&str>, names: &Names) -> Prev
 
 /// Такая строка всегда занимает целую просьбу: соседей у неё не бывает.
 pub fn is_alone(text: &str) -> bool {
-    text.chars().count() >= MAX_CHARS
+    width(text) >= MAX_CHARS
 }
 
 /// Делит строки на просьбы, сохраняя порядок. Разные сцены вместе попадают,
-/// только если строк слишком мало.
+/// только если строк слишком мало, а разные языки никогда.
 pub fn groups(all: &[Line<'_>], wanted: &[usize]) -> Vec<Vec<usize>> {
     let mut groups: Vec<Vec<usize>> = Vec::new();
     let mut size = 0;
     for index in wanted {
         let line = &all[*index];
-        let length = line.text.chars().count();
+        let length = width(line.text);
+        let language = Language::of(line.text);
         match groups.last_mut() {
             Some(group)
                 if group.len() < MAX_LINES
+                    && Language::of(all[group[0]].text) == language
                     && size + length <= MAX_CHARS
                     && (group.len() < MIN_LINES
                         || all[group[group.len() - 1]].scene == line.scene) =>
@@ -290,7 +303,12 @@ fn encode(text: &str) -> String {
 pub fn accept(source: &str, answer: &str) -> Option<String> {
     let body = source.trim();
     let (shown, pauses) = Pauses::hide(&encode(&braces::hide(body)));
-    let answer = with_same_gaps(&shown, answer.trim());
+    let mut answer = with_same_gaps(&shown, answer.trim());
+    // В японском предложения часто стоят на разных строках, и модель добавляет
+    // перенос туда, где его нет.
+    if japanese::is_japanese(body) && !shown.contains(BREAK) {
+        answer = answer.replace(BREAK, " ");
+    }
     // Проверяется сам ответ: с возвращёнными кодами он уже не выглядел бы пустым.
     if has_lost_line(&shown, &answer) {
         return None;
@@ -379,7 +397,11 @@ fn has_invented_numbers(source: &str, answer: &str) -> bool {
             .map(str::to_owned)
             .collect()
     };
-    let known = numbers(source);
+    if japanese::is_japanese(source) && japanese::has_numerals(source) {
+        return false;
+    }
+    let source = japanese::plain_signs(source);
+    let known = numbers(&source);
     numbers(answer).iter().any(|number| !known.contains(number))
 }
 
@@ -507,6 +529,31 @@ pub fn is_key(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn japanese_numbers_are_the_same_numbers() {
+        for (source, answer, good) in [
+            ("体力が１０回復", "Восстановлено 10 здоровья", true),
+            ("三人の勇者", "3 героя", true),
+            ("体力が回復", "Восстановлено 10 здоровья", false),
+        ] {
+            assert_eq!(accept(source, answer).is_some(), good, "{source}");
+        }
+    }
+
+    #[test]
+    fn extra_break_in_a_japanese_line_becomes_a_space() {
+        assert_eq!(
+            accept("ねえ、\\N[1]。通れるの？", "Эй, \\N[1].⏎Можно пройти?").as_deref(),
+            Some("Эй, \\N[1]. Можно пройти?")
+        );
+    }
+
+    #[test]
+    fn languages_are_never_asked_about_together() {
+        let all = [Line::new("Save"), Line::new("勇者"), Line::new("Hello")];
+        assert_eq!(groups(&all, &[0, 1, 2]), [[0], [1], [2]]);
+    }
 
     #[test]
     fn gaps_between_paragraphs_are_kept() {

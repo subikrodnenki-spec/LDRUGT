@@ -60,7 +60,7 @@ export function Glossary({ gameId, busy, onRetranslate }: Props) {
         }}
       >
         <label>
-          На английском
+          В оригинале
           <input
             value={editing.source}
             onChange={(event) => setEditing({ ...editing, source: event.target.value })}

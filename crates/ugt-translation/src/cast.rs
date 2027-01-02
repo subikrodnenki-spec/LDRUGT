@@ -11,7 +11,7 @@ use regex::Regex;
 use ugt_core::{Character, Gender};
 
 use crate::gender::mentions;
-use crate::{Line, LineProvider};
+use crate::{Line, LineProvider, japanese, speaker};
 
 const INSTRUCTIONS: &str = include_str!("cast.txt");
 
@@ -72,7 +72,8 @@ pub fn find_characters(
     provider: Option<&dyn LineProvider>,
     stop: &AtomicBool,
 ) -> Vec<Character> {
-    let candidates = candidates(lines);
+    let lines: Vec<_> = lines.iter().map(speaker::bare).collect();
+    let candidates = candidates(&lines);
     let mut answers = vec![None; candidates.len()];
     if let Some(provider) = provider {
         let ask = |names: &[Candidate], answers: &mut [Option<Answer>]| {
@@ -147,6 +148,9 @@ fn candidates(lines: &[Line<'_>]) -> Vec<Candidate> {
     let mut capital: HashMap<&str, usize> = HashMap::new();
     let mut lower: HashMap<String, usize> = HashMap::new();
     for text in &texts {
+        for word in japanese::katakana(text) {
+            *capital.entry(word).or_default() += 1;
+        }
         for found in NAME.find_iter(text) {
             let word = found.as_str();
             if word.starts_with(|c: char| c.is_ascii_lowercase()) {

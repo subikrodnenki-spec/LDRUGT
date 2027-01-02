@@ -5,6 +5,7 @@ mod cast;
 mod check;
 mod colors;
 mod gender;
+mod japanese;
 mod lines;
 mod markup;
 mod pauses;
@@ -12,6 +13,7 @@ mod phrase;
 mod polish;
 mod rules;
 mod shout;
+mod speaker;
 mod whole;
 mod world;
 
@@ -22,7 +24,7 @@ use std::sync::{PoisonError, RwLock};
 
 use thiserror::Error;
 use ugt_core::layout::Room;
-use ugt_core::{Cast, Origin, ReviewStatus, Rules, StoredTranslation};
+use ugt_core::{Cast, NameTag, Origin, ReviewStatus, Rules, StoredTranslation};
 
 pub use cast::find_characters;
 pub use check::{Issue, check, check_human};
@@ -33,6 +35,7 @@ pub use polish::common as button_word;
 pub use rules::{Checker, fits, has_term};
 use shout::Names;
 pub use shout::loud;
+use speaker::Speakers;
 use whole::Work;
 pub use world::find_terms;
 
@@ -44,7 +47,8 @@ pub enum TranslationError {
     WrongCount { expected: usize, received: usize },
 }
 
-/// Переводчик с английского на русский.
+/// Переводчик на русский. С английского переводят все модели, а с японского
+/// только те, что понимают строки целиком.
 pub trait TranslationProvider: Send + Sync {
     /// Название и версия: записываются рядом с каждым переводом.
     fn version(&self) -> &str;
@@ -235,6 +239,40 @@ impl<'a> Translator<'a> {
         lines: &[Line<'_>],
         ready: &mut dyn FnMut(Vec<(usize, Translated)>) -> Wish,
     ) -> Result<(), TranslationError> {
+        // Быстрая модель имён не понимает, у неё они остаются как были.
+        let has_names = lines.iter().any(|line| NameTag::find(line.text).is_some());
+        if self.provider.lines().is_none() || !has_names {
+            return self.translate_bare(lines, ready);
+        }
+        let mut speakers = Speakers::find(lines, &self.cast, &self.rules);
+        let unknown = std::mem::take(&mut speakers.unknown);
+        let names: Vec<_> = unknown.iter().map(|name| Line::new(name)).collect();
+        let mut wish = Wish::Continue;
+        self.translate_bare(&names, &mut |batch| {
+            for (index, translated) in batch {
+                speakers.add(unknown[index], translated);
+            }
+            wish = ready(Vec::new());
+            wish
+        })?;
+        if wish != Wish::Continue {
+            return Ok(());
+        }
+        let bare: Vec<_> = lines.iter().map(speaker::bare).collect();
+        self.translate_bare(&bare, &mut |batch| {
+            let restored = batch.into_iter().map(|(index, translated)| {
+                (index, speakers.restore(lines[index].text, translated))
+            });
+            ready(restored.collect())
+        })
+    }
+
+    /// То же для реплик, в которых имён говорящих уже нет.
+    fn translate_bare(
+        &mut self,
+        lines: &[Line<'_>],
+        ready: &mut dyn FnMut(Vec<(usize, Translated)>) -> Wish,
+    ) -> Result<(), TranslationError> {
         if lines.iter().any(|line| shout::is_shout(line.text)) {
             self.names = Names::find(lines, &self.cast);
         }
@@ -261,6 +299,22 @@ impl<'a> Translator<'a> {
                 return Ok(());
             }
         }
+        let can_read_japanese = self.provider.lines().is_some();
+        let foreign: Vec<_> = wanted
+            .extract_if(.., |index| {
+                !can_read_japanese && japanese::is_japanese(lines[*index].text)
+            })
+            .map(|index| {
+                let left = Translated {
+                    text: lines[index].text.to_owned(),
+                    issue: Some(Issue::LeftoverJapanese),
+                };
+                (index, left)
+            })
+            .collect();
+        if !foreign.is_empty() && ready(foreign) != Wish::Continue {
+            return Ok(());
+        }
         if let Some(provider) = self.provider.lines() {
             let mut simple = Vec::new();
             let mut left = Vec::new();
@@ -274,6 +328,7 @@ impl<'a> Translator<'a> {
                     rules::whole_term(&self.rules.terms, source)
                         .or_else(|| self.short(&lines[index]))
                         .or_else(|| polish::common(source))
+                        .or_else(|| japanese::common(source))
                         .or_else(|| rules::whole_term(&self.rules.found, source))
                 };
                 match known {
@@ -417,7 +472,15 @@ impl<'a> Translator<'a> {
             match part {
                 Part::Keep(kept) | Part::Code(kept) => text.push_str(&kept),
                 Part::Phrase(phrase) => match self.assemble(&phrase) {
-                    Some(translation) => text.push_str(&shout::raise(source, translation)),
+                    Some(translation) => {
+                        // Между японскими предложениями пробела нет.
+                        if text.ends_with(['.', '!', '?', '…', ','])
+                            && japanese::is_japanese(source)
+                        {
+                            text.push(' ');
+                        }
+                        text.push_str(&shout::raise(source, translation));
+                    }
                     None => {
                         complete = false;
                         text.push_str(&phrase.restore(&phrase.text).unwrap_or_default());
@@ -425,7 +488,7 @@ impl<'a> Translator<'a> {
                 },
             }
         }
-        let issue = check(source, &text).or((!complete).then_some(Issue::LeftoverEnglish));
+        let issue = check(source, &text).or((!complete).then_some(Issue::left_from(source)));
         if issue.is_some_and(Issue::is_fatal) {
             text = source.to_owned();
         }
@@ -660,6 +723,80 @@ mod tests {
                 "Да"
             ]
         );
+    }
+
+    /// Быстрая модель японского не знает и ответила бы выдумкой.
+    #[test]
+    fn japanese_goes_only_to_the_model_that_reads_lines() {
+        let answers = [("勇者よ、行け！", "Ступай, герой!")];
+        let fast = Fake::new(&answers);
+        let result = Translator::new(&fast)
+            .translate(&["勇者よ、行け！"])
+            .expect("перевод готов");
+        assert_eq!(result[0].text, "勇者よ、行け！");
+        assert_eq!(result[0].issue, Some(Issue::LeftoverJapanese));
+        assert!(fast.asked.lock().expect("никто не паниковал").is_empty());
+
+        let whole = Whole(Fake::new(&answers));
+        let result = Translator::new(&whole)
+            .translate(&["勇者よ、行け！", "セーブ"])
+            .expect("перевод готов");
+        let texts: Vec<_> = result.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(texts, ["Ступай, герой!", "Сохранить"]);
+        assert!(result.iter().all(|line| line.issue.is_none()));
+    }
+
+    /// Имя говорящего модель видит отдельно, и оно везде одинаковое.
+    #[test]
+    fn names_inside_lines_are_translated_apart() {
+        let whole = Whole(Fake::new(&[
+            ("Cook", "Повар"),
+            ("Hello there!", "Привет!"),
+            ("Go away.", "Уходи."),
+        ]));
+        let lines = [
+            Line::new("\\n<Cook>Hello there!"),
+            Line::new("\\n<Cook>Go away."),
+            Line::new("\\n<\\N[1]>Go away."),
+            Line {
+                known: Some("\\n<Энн>Да."),
+                ..Line::new("\\n<Ann>Yes.")
+            },
+            Line::new("\\n<Ann>Go away."),
+        ];
+        let mut texts = vec![String::new(); lines.len()];
+        Translator::new(&whole)
+            .translate_all(&lines, &mut |batch| {
+                for (index, translated) in batch {
+                    assert_eq!(translated.issue, None);
+                    texts[index] = translated.text;
+                }
+                Wish::Continue
+            })
+            .expect("перевод готов");
+        assert_eq!(
+            texts,
+            [
+                "\\n<Повар>Привет!",
+                "\\n<Повар>Уходи.",
+                "\\n<\\N[1]>Уходи.",
+                "",
+                "\\n<Энн>Уходи."
+            ]
+        );
+    }
+
+    #[test]
+    fn japanese_line_is_saved_by_translating_its_sentences() {
+        let whole = Whole(Fake::new(&[
+            ("王様が来た！", "Пришёл король!"),
+            ("逃げろ。", "Беги."),
+        ]));
+        let result = Translator::new(&whole)
+            .translate(&["\\c[2]王様が来た！逃げろ。"])
+            .expect("перевод готов");
+        assert_eq!(result[0].text, "\\c[2]Пришёл король! Беги.");
+        assert_eq!(result[0].issue, None);
     }
 
     #[test]

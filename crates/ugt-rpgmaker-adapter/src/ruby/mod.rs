@@ -13,8 +13,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use ugt_core::{
-    DiskFiles, Engine, EngineFindings, InspectError, ScriptCounter, TextFormat, TextResource,
-    is_english, is_russian,
+    DiskFiles, Engine, EngineFindings, InspectError, Language, ScriptCounter, TextFormat,
+    TextResource, is_english, is_russian,
 };
 use ugt_font_engine::needs_russian;
 
@@ -69,7 +69,14 @@ pub fn inspect(root: &Path) -> Result<Option<EngineFindings>, InspectError> {
             for string in &text.strings {
                 scripts.add(&without_codes(&string.text));
             }
-            findings.judge(&scripts);
+            if scripts.reads_japanese() {
+                findings.text_lines = Some(scripts.total());
+                findings
+                    .languages
+                    .push(Language::Japanese.code().to_owned());
+            } else {
+                findings.judge(&scripts);
+            }
         }
         Err(ugt_core::LocalizeError::Read(error)) => return Err(error),
         Err(error) => findings.blocker = Some(error.to_string()),

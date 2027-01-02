@@ -138,7 +138,9 @@ impl Editor<'_> {
     pub fn save_term(&self, term: &TermRow) -> Result<Affected, EditorError> {
         let source = clean(&term.source)
             .filter(|source| source.chars().any(char::is_alphanumeric))
-            .ok_or(EditorError::Wrong("напишите слово на английском"))?;
+            .ok_or(EditorError::Wrong(
+                "напишите слово так, как оно стоит в игре",
+            ))?;
         let translation = match &term.translation {
             Some(text) => Some(clean(text).ok_or(EditorError::Wrong(
                 "напишите перевод слова или отметьте, что оно не переводится",

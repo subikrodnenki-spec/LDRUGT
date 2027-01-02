@@ -28,6 +28,53 @@ impl Script {
     }
 }
 
+/// Японская ли это буква: слоговая азбука или иероглиф.
+#[must_use]
+pub const fn is_japanese_letter(c: char) -> bool {
+    is_kana(c) || matches!(c, '\u{3005}' | '\u{3400}'..='\u{9FFF}')
+}
+
+/// Буквы, которые есть только в японском. По ним он отличается от китайского.
+const fn is_kana(c: char) -> bool {
+    matches!(c, '\u{3041}'..='\u{3096}' | '\u{30A1}'..='\u{30FA}')
+}
+
+/// Язык, с которого переводит LDRUGT.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Language {
+    #[default]
+    English,
+    Japanese,
+}
+
+impl Language {
+    /// На каком языке строка. В переведённых играх в английском остаются
+    /// отдельные японские буквы («Ahhぅぅ»), а в японских строках английские
+    /// сокращения, поэтому букв должно быть заметное число.
+    #[must_use]
+    pub fn of(text: &str) -> Self {
+        const SHARE: usize = 3;
+        let (mut latin, mut japanese) = (0, 0);
+        for c in text.chars() {
+            latin += usize::from(c.is_ascii_alphabetic());
+            japanese += usize::from(is_japanese_letter(c));
+        }
+        if japanese > 0 && japanese * SHARE >= latin {
+            Self::Japanese
+        } else {
+            Self::English
+        }
+    }
+
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::Japanese => "ja",
+        }
+    }
+}
+
 /// Частые слова, которых нет в других языках на латинице.
 const ENGLISH_WORDS: [&str; 18] = [
     "the", "you", "is", "are", "and", "of", "it", "this", "that", "what", "not", "with", "have",
@@ -47,6 +94,8 @@ pub struct ScriptCounter {
     latin: usize,
     cyrillic: usize,
     asian: usize,
+    /// Строки, в которых есть буквы только из японского.
+    kana: usize,
     english_words: usize,
     other_words: usize,
 }
@@ -60,7 +109,10 @@ impl ScriptCounter {
                 self.count_words(text);
             }
             Some(Script::Cyrillic) => self.cyrillic += 1,
-            Some(Script::Asian) => self.asian += 1,
+            Some(Script::Asian) => {
+                self.asian += 1;
+                self.kana += usize::from(text.chars().any(is_kana));
+            }
             None => {}
         }
     }
@@ -96,6 +148,13 @@ impl ScriptCounter {
     pub fn english_lead(&self) -> Option<usize> {
         self.reads_english()
             .then(|| self.english_words - self.other_words)
+    }
+
+    /// Большинство строк на японском, а не на китайском или корейском. Названия
+    /// вещей бывают из одних иероглифов, а реплик без слоговых букв не бывает.
+    #[must_use]
+    pub fn reads_japanese(&self) -> bool {
+        self.main() == Some(Script::Asian) && self.kana * 3 >= self.asian
     }
 
     /// Письменность большинства строк.
@@ -152,6 +211,30 @@ mod tests {
             ("100%...", None),
         ] {
             assert_eq!(Script::of(text), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn japanese_is_told_from_english_and_chinese() {
+        for (text, language) in [
+            ("彼は寝た", Language::Japanese),
+            ("HPを回復", Language::Japanese),
+            ("攻撃", Language::Japanese),
+            ("Ahhhh, stop itぅぅ", Language::English),
+            ("It hurts゛", Language::English),
+            ("100%", Language::English),
+        ] {
+            assert_eq!(Language::of(text), language, "{text}");
+        }
+        for (lines, expected) in [
+            (&["おはよう", "剣", "剣を手に入れた！"][..], true),
+            (&["你好", "再见", "什么", "の"], false),
+            (&["안녕", "공격"], false),
+            (&["Hello", "Sword", "おはよう"], false),
+        ] {
+            let mut scripts = ScriptCounter::default();
+            lines.iter().for_each(|line| scripts.add(line));
+            assert_eq!(scripts.reads_japanese(), expected, "{lines:?}");
         }
     }
 

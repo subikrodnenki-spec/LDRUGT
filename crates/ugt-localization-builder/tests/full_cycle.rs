@@ -15,7 +15,7 @@ use ugt_game_scanner::Scanner;
 use ugt_localization_builder::{BuildError, Localizer, Lost, Progress, Request, Summary};
 use ugt_plugin_bridge::{Package, PackageSource, PluginError};
 use ugt_rpgmaker_adapter::RpgMakerAdapter;
-use ugt_translation::{TranslationError, TranslationProvider};
+use ugt_translation::{LineProvider, LineRequest, TranslationError, TranslationProvider};
 
 const EVENTS: &str = "www/data/CommonEvents.json";
 const ITEMS: &str = "www/data/Items.json";
@@ -68,6 +68,37 @@ impl TranslationProvider for Fake {
     }
 }
 
+/// Понимает строки целиком, поэтому годится и для японского.
+struct Clever;
+
+impl TranslationProvider for Clever {
+    fn version(&self) -> &str {
+        "проверка 2"
+    }
+
+    fn translate(&self, phrases: &[String]) -> Result<Vec<String>, TranslationError> {
+        Ok(vec!["Перевод".to_owned(); phrases.len()])
+    }
+
+    fn lines(&self) -> Option<&dyn LineProvider> {
+        Some(self)
+    }
+}
+
+impl LineProvider for Clever {
+    fn parallel(&self) -> usize {
+        1
+    }
+
+    fn translate_lines(
+        &self,
+        request: &LineRequest,
+        _: &AtomicBool,
+    ) -> Result<Vec<String>, TranslationError> {
+        Ok(vec!["Перевод".to_owned(); request.lines.len()])
+    }
+}
+
 /// Переводу файлов моды не нужны.
 struct NoInternet;
 
@@ -97,6 +128,13 @@ struct World {
 
 impl World {
     fn new() -> Self {
+        Self::with_events(
+            r#"[null,{"id":1,"list":[{"code":101,"indent":0,"parameters":["",0,0,2]},{"code":401,"indent":0,"parameters":["Hello, \\N[1]! Welcome."]},{"code":0,"indent":0,"parameters":[]}]}]"#,
+            r#"[null,{"id":1,"name":"Potion","description":"Heals you."}]"#,
+        )
+    }
+
+    fn with_events(events: &str, items: &str) -> Self {
         let dir = tempfile::tempdir().expect("временная папка");
         let root = dir.path().join("Моя игра");
         write(&root, "Game.exe", "");
@@ -106,16 +144,8 @@ impl World {
             "Utils.RPGMAKER_VERSION = \"1.6.1\";",
         );
         write(&root, "www/js/plugins.js", "var $plugins =\n[\n];\n");
-        write(
-            &root,
-            EVENTS,
-            r#"[null,{"id":1,"list":[{"code":101,"indent":0,"parameters":["",0,0,2]},{"code":401,"indent":0,"parameters":["Hello, \\N[1]! Welcome."]},{"code":0,"indent":0,"parameters":[]}]}]"#,
-        );
-        write(
-            &root,
-            ITEMS,
-            r#"[null,{"id":1,"name":"Potion","description":"Heals you."}]"#,
-        );
+        write(&root, EVENTS, events);
+        write(&root, ITEMS, items);
 
         let database = Database::open_in_memory().expect("база создаётся");
         let scanner = Scanner::new(vec![Box::new(RpgMakerAdapter)]);
@@ -524,6 +554,88 @@ fn patch_is_noticed_in_files_the_translation_did_not_touch() {
     assert!(world.is_updated());
     world.localize(&Arc::default()).expect("игра переводится");
     assert!(!world.root().join(map).exists());
+}
+
+/// Быстрая модель знает только английский, поэтому игра остаётся нетронутой, а
+/// умная её переводит.
+#[test]
+fn japanese_game_needs_the_smart_model() {
+    let world = World::with_events(
+        r#"[null,{"id":1,"list":[{"code":101,"indent":0,"parameters":["",0,0,2]},{"code":401,"indent":0,"parameters":["\\n<王様>よく来た、勇者よ。"]},{"code":0,"indent":0,"parameters":[]}]}]"#,
+        r#"[null,{"id":1,"name":"回復薬","description":"体力を回復する。"}]"#,
+    );
+    let original = world.read(EVENTS);
+    let refused = world.localize(&Arc::default()).expect_err("модель не та");
+    assert!(refused.to_string().contains("умная модель"), "{refused}");
+    assert_eq!(world.read(EVENTS), original);
+
+    let load = || Ok(Arc::new(Clever) as Arc<dyn TranslationProvider>);
+    let summary = world
+        .localizer()
+        .localize(world.request(), &load, &CancelToken::default(), &mut |_| {})
+        .expect("игра переводится");
+    assert_eq!((summary.total, summary.with_issues), (3, 0));
+    assert!(world.read(EVENTS).contains(r#"\\n<Перевод>Перевод"#));
+    world
+        .localizer()
+        .uninstall(world.game)
+        .expect("оригинал возвращается");
+    assert_eq!(world.read(EVENTS), original);
+}
+
+/// Прежние версии не знали, кто говорит, и оставляли имя как было.
+#[test]
+fn names_appear_in_a_game_translated_before_and_edits_stay() {
+    let hello = "\\n<Cook>Hello there!";
+    let world = World::with_events(
+        &dialogue(&["\\\\n<Cook>Hello there!", "\\\\n<Cook>Go away."]),
+        "[null]",
+    );
+    let mut strings = world
+        .localizer()
+        .read_strings(world.game)
+        .expect("строки читаются");
+    for string in &mut strings {
+        assert_eq!(string.context.take().as_deref(), Some("Cook"));
+    }
+    let (version, _) = world
+        .database
+        .current_version(world.game)
+        .expect("сборка записана");
+    let before: Vec<_> = strings
+        .iter()
+        .map(|string| {
+            let draft = StoredTranslation {
+                text: "\\n<Cook>Уходи.".to_owned(),
+                issue: None,
+                model: Some("прежняя".to_owned()),
+                origin: Origin::Model,
+                status: ReviewStatus::Draft,
+            };
+            (string, draft)
+        })
+        .collect();
+    world
+        .database
+        .save_strings(&version, &strings)
+        .and_then(|()| {
+            world
+                .database
+                .save_translations(world.game, &version, &before)
+        })
+        .expect("прежний перевод сохраняется");
+    world.edit(hello, "\\n<Повариха>Привет!");
+
+    let load = || Ok(Arc::new(Clever) as Arc<dyn TranslationProvider>);
+    let summary = world
+        .localizer()
+        .localize(world.request(), &load, &CancelToken::default(), &mut |_| {})
+        .expect("перевод обновляется");
+    assert_eq!((summary.total, summary.from_memory), (2, 1));
+    let events = world.read(EVENTS);
+    for line in [r"\\n<Повариха>Привет!", r"\\n<Повариха>Перевод"] {
+        assert!(events.contains(line), "{line}: {events}");
+    }
 }
 
 #[test]

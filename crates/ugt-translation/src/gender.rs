@@ -4,6 +4,7 @@
 
 use ugt_core::{Cast, Character, Gender};
 
+use crate::japanese;
 use crate::markup::{self, Piece};
 
 /// Окончания, с которыми склоняют мужские имена на согласный и женские на «а».
@@ -118,6 +119,9 @@ fn words(text: &str) -> Vec<Word<'_>> {
 
 /// Есть ли имя в тексте отдельным словом. Имя может быть и меткой игры.
 pub fn mentions(text: &str, name: &str) -> bool {
+    if japanese::is_japanese(name) {
+        return japanese::has_word(text, name);
+    }
     text.match_indices(name).any(|(start, _)| {
         let is_letter = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
         !is_letter(text[..start].chars().next_back())

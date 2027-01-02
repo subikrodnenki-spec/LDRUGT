@@ -1,14 +1,14 @@
 //! Всё, что можно проверить в переводе, зная игру: род персонажей, словарь и
 //! длину строки.
 
-use ugt_core::layout::Room;
+use ugt_core::layout::{self, Room};
 use ugt_core::{
     Cast, GameId, LengthLimits, LocalizationStore, Origin, Recalled, ReviewStatus, Rules,
     SourceString, StorageError, StoredTranslation, Term,
 };
 
 use crate::markup::{self, Piece};
-use crate::{Issue, check, check_human, gender, polish};
+use crate::{Issue, check, check_human, gender, japanese, polish};
 
 /// Такой перевод помещается почти всегда: «OK» и «Хорошо».
 const ALWAYS_FITS: usize = 10;
@@ -160,7 +160,7 @@ pub fn whole_term(terms: &[Term], source: &str) -> Option<String> {
         return Some(source.to_owned());
     };
     let is_shout = body.chars().count() > 1
-        && body.chars().any(char::is_alphabetic)
+        && body.chars().any(char::is_uppercase)
         && !body.chars().any(char::is_lowercase);
     let translation = if is_shout {
         translation.to_uppercase()
@@ -170,12 +170,15 @@ pub fn whole_term(terms: &[Term], source: &str) -> Option<String> {
     Some(source.replacen(body, &translation, 1))
 }
 
-/// Есть ли в английской строке это слово, в том числе во множественном числе.
+/// Есть ли в строке это слово, а в английской и во множественном числе.
 #[must_use]
 pub fn has_term(source: &str, term: &str) -> bool {
     let (source, term) = (plain(source), plain(term));
     if term.is_empty() {
         return false;
+    }
+    if japanese::is_japanese(&term) {
+        return japanese::has_word(&source, &term);
     }
     source.match_indices(&term).any(|(start, _)| {
         let is_letter = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
@@ -248,15 +251,22 @@ fn is_too_long(limits: &LengthLimits, source: &str, translation: &str) -> bool {
     widest_line(translation) > longest_allowed(limits, source)
 }
 
-/// Сколько знаков помещается на месте этой строки.
+/// Сколько знаков помещается на месте этой строки. Японские названия из двух
+/// или трёх иероглифов намного короче места, которое для них отведено, и длинные
+/// фразы тоже плотнее русских.
 pub fn longest_allowed(limits: &LengthLimits, source: &str) -> usize {
-    let source = widest_line(source);
+    let (source, always_fits) = if japanese::is_japanese(source) {
+        let dense = widest_line(source) * 5 / 4;
+        (dense, ALWAYS_FITS.max(limits.short_percent / 10))
+    } else {
+        (widest_line(source), ALWAYS_FITS)
+    };
     let percent = if source <= limits.short_up_to {
         limits.short_percent
     } else {
         limits.long_percent
     };
-    (source * percent / 100).max(ALWAYS_FITS)
+    (source * percent / 100).max(always_fits)
 }
 
 /// Сколько знаков перевода видно на экране во всех строках вместе.
@@ -274,7 +284,7 @@ pub fn fits(translation: &str, room: Room) -> bool {
 /// Перенос начинает новую строку на экране, поэтому считается самая длинная.
 pub fn widest_line(text: &str) -> usize {
     text.lines()
-        .map(|line| plain(line).chars().count())
+        .map(|line| layout::width(&plain(line)))
         .max()
         .unwrap_or(0)
 }

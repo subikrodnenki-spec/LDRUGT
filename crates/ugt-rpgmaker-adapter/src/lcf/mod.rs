@@ -17,7 +17,7 @@ use ugt_core::{
     ScriptCounter, SourceString, StringId, TextFormat, TextResource, Translations,
 };
 
-use crate::language::{is_translatable, without_codes};
+use crate::language::{Source, without_codes};
 use crate::localize::Edit;
 
 const DATABASE: &str = "RPG_RT.ldb";
@@ -196,7 +196,7 @@ fn is_text(text: &str) -> bool {
         letters += usize::from(c.is_alphabetic() && !after_sign);
         after_sign = c == '$';
     }
-    letters > 1 && is_translatable(text, false)
+    letters > 1 && Source::English.is_in(text)
 }
 
 /// Проходит все строки игры и собирает файлы, в которых что-то изменилось.

@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use ugt_core::Cast;
 
-use crate::Line;
 use crate::markup::{self, Piece};
+use crate::{Line, japanese};
 
 /// Сокращения, в которых есть гласная. Без гласных (HP, XP, NPC) они видны сами.
 const SHORT: [&str; 20] = [
@@ -170,6 +170,10 @@ pub fn loud(text: &str) -> String {
 /// Написан ли текст целиком заглавными. Короткие сокращения вроде HP не
 /// считаются.
 pub fn is_shout(text: &str) -> bool {
+    // В японском заглавных букв нет.
+    if japanese::is_japanese(text) {
+        return false;
+    }
     let mut short = 0;
     for piece in markup::split(text) {
         let Piece::Text(piece) = piece else { continue };

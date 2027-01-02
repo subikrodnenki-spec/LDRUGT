@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use regex::{NoExpand, Regex};
 
-use crate::shout;
+use crate::{japanese, shout};
 
 /// Одна большая буква вплотную к числу: `1H`, `2H`. Число может быть скрытым.
 static VARIABLE: LazyLock<Regex> =
@@ -207,6 +207,10 @@ pub fn prepare(source: &str) -> String {
 
 /// Возвращает переводу конец и регистр оригинала.
 pub fn match_source(source: &str, translation: &str) -> String {
+    // По японской фразе не видно, какой буквой начинать, а знаки у неё свои.
+    if japanese::is_japanese(source) {
+        return japanese::russian_signs(translation.trim());
+    }
     // В обучающих текстах модели встречалась разметка веб-страниц.
     let translation = translation
         .replace("&quot;", "\"")

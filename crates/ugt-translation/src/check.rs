@@ -1,4 +1,6 @@
-use crate::markup;
+use ugt_core::{Language, layout};
+
+use crate::{japanese, markup, speaker};
 
 /// Что не так с готовым переводом. Такие строки отмечаются для исправления.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -7,6 +9,7 @@ pub enum Issue {
     LostVariable,
     Stutter,
     LeftoverEnglish,
+    LeftoverJapanese,
     TooLong,
     /// Род не совпал с оригиналом: «он» вместо «она».
     Gender,
@@ -24,11 +27,24 @@ impl Issue {
             Self::LostVariable => "изменились переменные или теги",
             Self::Stutter => "модель много раз повторила одно и то же",
             Self::LeftoverEnglish => "часть текста осталась на английском",
+            Self::LeftoverJapanese => "часть текста осталась на японском",
             Self::TooLong => "перевод намного длиннее оригинала",
             Self::Gender => "возможно, перепутан мужской и женский род",
             Self::Term => "слово из словаря переведено иначе",
             Self::Length => "может не поместиться на экране",
         }
+    }
+
+    /// Часть этой строки осталась без перевода.
+    pub(crate) fn left_from(source: &str) -> Self {
+        match Language::of(source) {
+            Language::English => Self::LeftoverEnglish,
+            Language::Japanese => Self::LeftoverJapanese,
+        }
+    }
+
+    pub(crate) const fn is_leftover(self) -> bool {
+        matches!(self, Self::LeftoverEnglish | Self::LeftoverJapanese)
     }
 
     /// С такой ошибкой перевод нельзя ставить в игру.
@@ -41,7 +57,11 @@ impl Issue {
     pub(crate) const fn is_worth_asking(self) -> bool {
         matches!(
             self,
-            Self::Gender | Self::Term | Self::Length | Self::LeftoverEnglish
+            Self::Gender
+                | Self::Term
+                | Self::Length
+                | Self::LeftoverEnglish
+                | Self::LeftoverJapanese
         )
     }
 }
@@ -49,6 +69,7 @@ impl Issue {
 /// Проверяет сам перевод, ничего не зная об игре.
 #[must_use]
 pub fn check(source: &str, translation: &str) -> Option<Issue> {
+    let (source, translation) = speaker::bodies(source, translation);
     if translation.trim().is_empty() {
         return Some(Issue::Empty);
     }
@@ -58,8 +79,11 @@ pub fn check(source: &str, translation: &str) -> Option<Issue> {
     if stutters(source, translation) {
         return Some(Issue::Stutter);
     }
-    if translation.chars().count() > source.chars().count() * 3 + 30 {
+    if translation.chars().count() > layout::width(source) * 3 + 30 {
         return Some(Issue::TooLong);
+    }
+    if japanese::is_japanese(source) && japanese::is_left_in(translation) {
+        return Some(Issue::LeftoverJapanese);
     }
     has_leftover_english(translation).then_some(Issue::LeftoverEnglish)
 }
@@ -67,6 +91,7 @@ pub fn check(source: &str, translation: &str) -> Option<Issue> {
 /// Проверяет перевод, который написал или одобрил человек: стиль и длину он
 /// выбрал сам, а без переменных игра сломается. Возвращает, что не так.
 pub fn check_human(source: &str, translation: &str) -> Result<(), String> {
+    let (source, translation) = speaker::bodies(source, translation);
     if translation.trim().is_empty() {
         return Err("перевод пустой".to_owned());
     }
@@ -151,6 +176,10 @@ mod tests {
             ("Hi", " ", Some(Issue::Empty)),
             ("Hi TX Group", "Привет, TX Group", None),
             ("Hi there", "Привет there", Some(Issue::LeftoverEnglish)),
+            ("勇者よ", "О 勇者", Some(Issue::LeftoverJapanese)),
+            ("\\n<Ann>Go!", "\\n<Энн>Иди!", None),
+            ("\\n<Ann>Go!", "Иди!", Some(Issue::LostVariable)),
+            ("Please stop itぅぅ", "Хватит, прошуぅぅ", None),
         ] {
             assert_eq!(check(source, translation), expected, "{translation}");
         }

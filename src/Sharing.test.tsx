@@ -123,7 +123,7 @@ test("чужой перевод из файла ставится и без мо�
 
   fireEvent.click(await button("Загрузить перевод"));
   expect(await screen.findByText(/В нём есть 8 из 10 строк вашей игры/)).toBeTruthy();
-  expect(await screen.findByText(/останутся на английском/)).toBeTruthy();
+  expect(await screen.findByText(/останутся без перевода/)).toBeTruthy();
   expect(screen.getByText("Имена <b>оставлены</b>"), "пояснение показано как текст").toBeTruthy();
   const install = await button("Русифицировать");
   expect(install.disabled).toBe(false);

@@ -1,13 +1,38 @@
-use ugt_core::Script;
+use ugt_core::{Script, ScriptCounter};
 
-/// Есть ли в строке английский текст, который нужно перевести.
-///
-/// `ascii_only`: в игре с таблицей языков рядом лежат строки на всех языках, и
-/// латиница с диакритикой означает там не английский.
-pub fn is_translatable(text: &str, ascii_only: bool) -> bool {
-    let text = without_codes(text);
-    Script::of(&text) == Some(Script::Latin)
-        && (!ascii_only || text.chars().all(|c| c.is_ascii() || !c.is_alphabetic()))
+/// С какого языка переводится игра.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    English,
+    /// Рядом лежат строки на всех языках, и латиница с диакритикой означает не
+    /// английский.
+    EnglishAmongOthers,
+    /// Английские слова в японской игре тоже переводятся.
+    Japanese,
+}
+
+impl Source {
+    /// Судит по всем строкам игры без управляющих кодов.
+    pub fn of(scripts: &ScriptCounter) -> Self {
+        if scripts.reads_japanese() {
+            Self::Japanese
+        } else {
+            Self::English
+        }
+    }
+
+    /// Есть ли в строке текст, который нужно перевести.
+    pub fn is_in(self, text: &str) -> bool {
+        let text = without_codes(text);
+        match Script::of(&text) {
+            Some(Script::Latin) => {
+                self != Self::EnglishAmongOthers
+                    || text.chars().all(|c| c.is_ascii() || !c.is_alphabetic())
+            }
+            Some(Script::Asian) => self == Self::Japanese,
+            Some(Script::Cyrillic) | None => false,
+        }
+    }
 }
 
 /// Убирает управляющие коды: `\c[6]`, `\say[key]`, `\G`, а также ссылки
@@ -54,11 +79,14 @@ mod tests {
 
     #[test]
     fn only_english_lines_are_translated() {
-        assert!(is_translatable("\\c[6]Café", false));
-        assert!(!is_translatable("Diễn Xuất", true));
-        assert!(is_translatable("I’m “fine”…", true));
+        assert!(Source::English.is_in("\\c[6]Café"));
+        assert!(!Source::EnglishAmongOthers.is_in("Diễn Xuất"));
+        assert!(Source::EnglishAmongOthers.is_in("I’m “fine”…"));
         for text in ["!say name01", "歌藝", "Привет", "100%", "\\say[a1]"] {
-            assert!(!is_translatable(text, false), "{text}");
+            assert!(!Source::English.is_in(text), "{text}");
+        }
+        for (text, expected) in [("勇者", true), ("HP", true), ("Привет", false)] {
+            assert_eq!(Source::Japanese.is_in(text), expected, "{text}");
         }
     }
 

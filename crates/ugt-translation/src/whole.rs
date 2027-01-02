@@ -11,14 +11,14 @@ use std::sync::{Mutex, OnceLock, PoisonError, RwLock};
 use std::thread;
 use std::time::Duration;
 
-use ugt_core::Term;
-use ugt_core::layout::Room;
+use ugt_core::layout::{self, Room};
+use ugt_core::{Language, Term};
 
 use crate::lines::{self, History, LineRequest, Previous};
 use crate::shout::{self, Names};
 use crate::{
-    Checker, Issue, Line, LineProvider, Translated, TranslationError, Wish, gender, polish, rules,
-    world,
+    Checker, Issue, Line, LineProvider, Translated, TranslationError, Wish, gender, japanese,
+    polish, rules, world,
 };
 
 /// Просьб в одном куске. Длинный кусок лучше держит нить разговора, но в конце
@@ -31,8 +31,8 @@ const WORTH_SHARING: usize = 4;
 /// Если модель не ответила ни на одну строку, столько строк ещё стоит спросить
 /// двумя половинами, а не по одной.
 const WORTH_SPLITTING: usize = 4;
-/// Столько строк одной просьбы стоит переспросить из-за английского слова.
-const MAX_ENGLISH: usize = 2;
+/// Столько строк одной просьбы стоит переспросить из-за чужого слова.
+const MAX_LEFTOVERS: usize = 2;
 /// Столько прошлых строк видит модель.
 const BEFORE: usize = 8;
 const BEFORE_CHARS: usize = 900;
@@ -226,17 +226,17 @@ impl Shared<'_> {
             .zip(answers)
             .map(|(index, answer)| (index, self.judge(*index, &answer, false)))
             .collect();
-        let is_english = |line: &Translated| line.issue == Some(Issue::LeftoverEnglish);
-        let english = judged
+        let is_leftover = |line: &Translated| line.issue.is_some_and(Issue::is_leftover);
+        let leftovers = judged
             .iter()
-            .filter(|(_, line)| line.as_ref().is_some_and(is_english));
+            .filter(|(_, line)| line.as_ref().is_some_and(is_leftover));
         // Одно слово модель забыла, а если так везде, она и снова ответит так же.
-        let is_rare = english.count() <= MAX_ENGLISH;
+        let is_rare = leftovers.count() <= MAX_LEFTOVERS;
         for (index, line) in judged {
             match line {
                 Some(good)
                     if !good.issue.is_some_and(|issue| issue.is_worth_asking())
-                        || (is_english(&good) && !is_rare) =>
+                        || (is_leftover(&good) && !is_rare) =>
                 {
                     ready.push((*index, good));
                 }
@@ -377,7 +377,11 @@ impl Shared<'_> {
         // Проверки понимают только обычные буквы, поэтому заглавные в конце.
         let source = self.work.names.quiet(line.text);
         let text = gender::fix_names(&source, &text, self.work.checker.cast);
-        let text = polish::keep_letters_at_numbers(&source, text);
+        let text = if japanese::is_japanese(line.text) {
+            japanese::russian_signs(&text)
+        } else {
+            polish::keep_letters_at_numbers(&source, text)
+        };
         let issue = self
             .work
             .checker
@@ -402,7 +406,7 @@ impl Shared<'_> {
                 history.add(source, &translated.text);
             }
             // Иначе следующие строки повторили бы то же английское слово.
-            if translated.issue != Some(Issue::LeftoverEnglish) {
+            if !translated.issue.is_some_and(Issue::is_leftover) {
                 let _ = self.done[*index].set(translated.text.clone());
             }
         }
@@ -442,6 +446,9 @@ impl Shared<'_> {
                 || speakers.iter().flatten().any(|speaker| speaker == name)
         };
         LineRequest {
+            language: group
+                .first()
+                .map_or_else(Language::default, |first| Language::of(all[*first].text)),
             game: self.work.game.to_owned(),
             hero: self.work.checker.cast.hero,
             characters: self
@@ -490,7 +497,7 @@ impl Shared<'_> {
             .take(BEFORE)
             .take_while(|(_, line)| line.scene == all[first].scene)
             .take_while(|(_, line)| {
-                let length = line.text.chars().count();
+                let length = layout::width(line.text);
                 let fits = length <= left;
                 left = left.saturating_sub(length);
                 fits

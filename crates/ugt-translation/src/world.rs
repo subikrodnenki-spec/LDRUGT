@@ -11,7 +11,7 @@ use std::thread;
 use regex::Regex;
 use ugt_core::{Character, Term};
 
-use crate::{Line, LineProvider, shout};
+use crate::{Line, LineProvider, japanese, shout, speaker};
 
 const INSTRUCTIONS: &str = include_str!("world.txt");
 
@@ -48,7 +48,8 @@ pub fn find_terms(
     provider: &dyn LineProvider,
     stop: &AtomicBool,
 ) -> Vec<Term> {
-    let candidates = candidates(lines, characters);
+    let lines: Vec<_> = lines.iter().map(speaker::bare).collect();
+    let candidates = candidates(&lines, characters);
     let ask_once = |part: &[Candidate]| {
         let length = part.len() * 24;
         match provider.ask(INSTRUCTIONS, &question(game, part), length, stop) {
@@ -132,6 +133,9 @@ fn candidates(lines: &[Line<'_>], characters: &[Character]) -> Vec<Candidate> {
     let mut lower: HashMap<&str, usize> = HashMap::new();
     let mut first = Vec::new();
     for text in &texts {
+        for word in japanese::katakana(text) {
+            *found.entry(word).or_default() += 1;
+        }
         for word in text.split(|c: char| !c.is_ascii_alphabetic()) {
             if word.starts_with(|c: char| c.is_ascii_lowercase()) {
                 *lower.entry(word).or_default() += 1;

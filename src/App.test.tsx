@@ -371,7 +371,7 @@ test("после обновления игры предлагает переве
   job = { gameId: game.id, task: "install", status };
   await sendJob(status);
   expect(await screen.findByText(/новых строк: 12, изменённых: 3, удалённых: 1/)).toBeTruthy();
-  expect(screen.getByText(/изменился английский текст: 2\./)).toBeTruthy();
+  expect(screen.getByText(/изменился текст оригинала: 2\./)).toBeTruthy();
   await waitFor(() => expect(screen.queryByText(/ваши правки останутся/)).toBeNull());
   expect(screen.queryByRole("button", { name: "Перевести новое" })).toBeNull();
 });

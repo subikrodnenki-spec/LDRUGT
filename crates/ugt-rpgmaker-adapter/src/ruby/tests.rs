@@ -185,6 +185,36 @@ fn vx_ace_archive_is_translated_and_the_rest_of_it_is_untouched() {
 }
 
 #[test]
+fn japanese_archive_is_translated_too() {
+    let map = map(&[
+        command(101, &json!(["", 0, 0, 2])),
+        command(401, &json!(["\\n<王様>よく来た、"])),
+        command(401, &json!(["勇者よ。"])),
+        command(102, &json!([["はい", "いいえ"], 2])),
+        command(0, &json!([])),
+    ]);
+    let mut game = Game::new(&[("Game.rgss3a", archive(&map))]);
+    game.inspect(Engine::RpgMakerVxAce);
+    assert_eq!(
+        game.texts(),
+        [
+            "\\n<王様>よく来た、勇者よ。",
+            "はい",
+            "いいえ",
+            "Gold",
+            "Fight"
+        ]
+    );
+    let built = game.build(&[("\\n<王様>よく来た、勇者よ。", "\\n<Король>Привет, герой.")]);
+    let archive = Archive::parse(built[0].bytes.clone()).expect("архив читается");
+    let data = archive.read("Data/Map001.rvdata2").expect("карта на месте");
+    assert_eq!(
+        commands(&data)[1],
+        (401, json!("\\n<Король>Привет, герой."))
+    );
+}
+
+#[test]
 fn xp_message_keeps_its_own_form() {
     let map = map(&[
         command(

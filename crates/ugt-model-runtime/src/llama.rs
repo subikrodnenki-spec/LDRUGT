@@ -10,13 +10,14 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use reqwest::blocking::Client;
 use serde_json::{Value, json};
-use ugt_core::Character;
+use ugt_core::layout::width;
+use ugt_core::{Character, Language};
 use ugt_translation::{LineProvider, LineRequest, TranslationError, TranslationProvider, is_fixed};
 use uuid::Uuid;
 use win32job::Job;
@@ -53,6 +54,9 @@ const SNAPSHOTS: usize = 2;
 pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const INSTRUCTIONS: &str = include_str!("instructions.txt");
+const JAPANESE_INSTRUCTIONS: &str = include_str!("instructions_ja.txt");
+/// Разметка разговора, которую программа добавляет к просьбе сама.
+const WRAPPING: usize = 32;
 
 /// Для чего загружается модель.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,6 +79,8 @@ pub struct LlamaModel {
     /// Связь с программой пропала: эта модель больше не ответит.
     is_lost: AtomicBool,
     last_words: LastWords,
+    /// Сколько памяти занимают указания для каждого языка.
+    instructions_size: [OnceLock<usize>; 2],
 }
 
 /// Последние сообщения программы модели.
@@ -179,6 +185,7 @@ impl LlamaModel {
             slots,
             is_lost: AtomicBool::new(false),
             last_words,
+            instructions_size: [const { OnceLock::new() }; 2],
         };
         model.wait_until_ready(started)?;
         // Первый ответ заодно запоминает указания, дальше они ничего не стоят.
@@ -190,7 +197,7 @@ impl LlamaModel {
                 },
                 &AtomicBool::new(false),
             )
-            .map_err(ModelError::Load)?;
+            .map_err(|failure| ModelError::Load(model.explain(failure).to_string()))?;
         if few_threads(launch.free_memory).is_some() {
             model.return_memory();
         }
@@ -249,38 +256,74 @@ impl LlamaModel {
         }
     }
 
-    fn ask_lines(&self, request: &LineRequest, stop: &AtomicBool) -> Result<Vec<String>, String> {
-        let letters: usize = request.lines.iter().map(|line| line.chars().count()).sum();
+    fn ask_lines(&self, request: &LineRequest, stop: &AtomicBool) -> Result<Vec<String>, Failure> {
+        let letters: usize = request.lines.iter().map(|line| width(line)).sum();
         // Русский текст занимает около половины токена на букву оригинала.
         let length = letters * 7 / 10 + request.lines.len() * 12 + 32;
-        let answer = self.chat(
-            INSTRUCTIONS,
-            &question(request),
-            length,
-            request.careful,
-            stop,
-        )?;
+        let instructions = match request.language {
+            Language::English => INSTRUCTIONS,
+            Language::Japanese => JAPANESE_INSTRUCTIONS,
+        };
+        let size = self.instructions_size[request.language as usize]
+            .get_or_init(|| self.size(instructions));
+        let room = CONTEXT.saturating_sub(size + WRAPPING + length);
+        let Some(question) = fit(request, &|text| {
+            largest_size(text) <= room || self.size(text) <= room
+        }) else {
+            return Err(Failure::Refused(format!(
+                "просьба не помещается в память: строк {}, букв {letters}",
+                request.lines.len()
+            )));
+        };
+        let answer = self.read_chat(instructions, &question, length, request.careful, stop)?;
         Ok(read_answer(&answer, request.lines.len()))
     }
 
-    fn chat(
+    /// То же самое, но отказ модели касается только этих строк: их спросят
+    /// иначе или отметят, а остальная игра переводится дальше.
+    fn try_lines(
         &self,
-        instructions: &str,
-        question: &str,
-        length: usize,
-        careful: bool,
+        request: &LineRequest,
         stop: &AtomicBool,
-    ) -> Result<Answer, String> {
-        self.read_chat(instructions, question, length, careful, stop)
-            .map_err(|failure| match failure {
-                Failure::Refused(error) => error,
-                Failure::Lost(error) => {
-                    self.report_loss(&error);
-                    "программа модели закрылась, скорее всего ей не хватило памяти. Закройте \
-                     другие игры и большие программы и начните ещё раз: готовые строки сохранены"
-                        .to_owned()
-                }
-            })
+    ) -> Result<Vec<String>, TranslationError> {
+        match self.ask_lines(request, stop) {
+            Err(Failure::Refused(error)) => {
+                tracing::warn!(error, lines = request.lines.len(), "модель отказала");
+                Ok(vec![String::new(); request.lines.len()])
+            }
+            result => result.map_err(|failure| self.explain(failure)),
+        }
+    }
+
+    fn explain(&self, failure: Failure) -> TranslationError {
+        let reason = match failure {
+            Failure::Refused(error) => error,
+            Failure::Lost(error) => {
+                self.report_loss(&error);
+                "программа модели закрылась, скорее всего ей не хватило памяти. Закройте \
+                 другие игры и большие программы и начните ещё раз: готовые строки сохранены"
+                    .to_owned()
+            }
+        };
+        TranslationError::Provider(reason.into())
+    }
+
+    /// Сколько памяти займёт текст. Считает сама программа модели, а если она
+    /// не ответила, берётся оценка с запасом.
+    fn size(&self, text: &str) -> usize {
+        let count = || -> Option<usize> {
+            let answer: Value = self
+                .client
+                .post(format!("{}/tokenize", self.address))
+                .bearer_auth(&self.key)
+                .json(&json!({"content": text}))
+                .send()
+                .and_then(reqwest::blocking::Response::error_for_status)
+                .and_then(reqwest::blocking::Response::json)
+                .ok()?;
+            Some(answer["tokens"].as_array()?.len())
+        };
+        count().unwrap_or_else(|| largest_size(text) / 2)
     }
 
     /// Запоминает, что модель больше не ответит, и пишет в журнал, почему.
@@ -340,13 +383,16 @@ impl LlamaModel {
             .bearer_auth(&self.key)
             .json(&body)
             .send()
-            .and_then(reqwest::blocking::Response::error_for_status)
-            .map_err(|error| {
-                let is_refused = error
-                    .status()
-                    .is_some_and(|status| status.is_client_error());
-                Failure::new(is_refused, error.to_string())
-            })?;
+            .map_err(|error| Failure::Lost(error.to_string()))?;
+        let status = response.status();
+        if !status.is_success() {
+            let reason = response.json::<Value>().unwrap_or_default();
+            let reason = reason["error"]["message"].as_str().unwrap_or_default();
+            return Err(Failure::new(
+                status.is_client_error(),
+                format!("{status} {reason}"),
+            ));
+        }
         let limit = MAX_REPEATS.max(longest_run(question) + 6);
         let mut answer = Answer::default();
         for line in BufReader::new(response).lines() {
@@ -389,7 +435,7 @@ impl LlamaModel {
                     while let index = next.fetch_add(1, Ordering::Relaxed)
                         && let Some(request) = requests.get(index)
                     {
-                        let answer = self.ask_lines(request, &never);
+                        let answer = self.try_lines(request, &never);
                         *answers[index]
                             .lock()
                             .unwrap_or_else(PoisonError::into_inner) = Some(answer);
@@ -403,8 +449,7 @@ impl LlamaModel {
                 answer
                     .into_inner()
                     .unwrap_or_else(PoisonError::into_inner)
-                    .unwrap_or_else(|| Err("модель не ответила".to_owned()))
-                    .map_err(|error| TranslationError::Provider(error.into()))
+                    .unwrap_or_else(|| Err(TranslationError::Provider("модель не ответила".into())))
             })
             .collect()
     }
@@ -454,6 +499,7 @@ impl TranslationProvider for LlamaModel {
         let requests: Vec<_> = phrases
             .iter()
             .map(|phrase| LineRequest {
+                language: Language::of(phrase),
                 lines: vec![phrase.clone()],
                 careful: true,
                 ..LineRequest::default()
@@ -479,8 +525,7 @@ impl LineProvider for LlamaModel {
         request: &LineRequest,
         stop: &AtomicBool,
     ) -> Result<Vec<String>, TranslationError> {
-        self.ask_lines(request, stop)
-            .map_err(|error| TranslationError::Provider(error.into()))
+        self.try_lines(request, stop)
     }
 
     fn ask(
@@ -490,9 +535,9 @@ impl LineProvider for LlamaModel {
         length: usize,
         stop: &AtomicBool,
     ) -> Result<String, TranslationError> {
-        self.chat(instructions, question, length, false, stop)
+        self.read_chat(instructions, question, length, false, stop)
             .map(|answer| answer.text)
-            .map_err(|error| TranslationError::Provider(error.into()))
+            .map_err(|failure| self.explain(failure))
     }
 }
 
@@ -667,6 +712,38 @@ fn free_port() -> std::io::Result<u16> {
     Ok(TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
         .local_addr()?
         .port())
+}
+
+/// Больше этого текст занять не может: обычно токен это несколько букв.
+fn largest_size(text: &str) -> usize {
+    text.chars()
+        .map(|c| if c < '\u{0800}' { 1 } else { 3 })
+        .sum()
+}
+
+/// Вопрос, который помещается в память. Сначала убираются подсказки, от менее
+/// важных к более важным. `None`, если не помещаются и сами строки.
+fn fit(request: &LineRequest, fits: &dyn Fn(&str) -> bool) -> Option<String> {
+    let mut text = question(request);
+    if fits(&text) {
+        return Some(text);
+    }
+    let mut request = request.clone();
+    // Убирает первую половину: в разговоре важнее то, что ближе к концу.
+    fn halve<T>(list: &mut Vec<T>) -> bool {
+        list.drain(..list.len().div_ceil(2)).count() > 0
+    }
+    while halve(&mut request.examples)
+        || halve(&mut request.before)
+        || halve(&mut request.characters)
+        || halve(&mut request.terms)
+    {
+        text = question(&request);
+        if fits(&text) {
+            return Some(text);
+        }
+    }
+    None
 }
 
 fn question(request: &LineRequest) -> String {
@@ -897,9 +974,35 @@ mod tests {
         assert_eq!(few_threads(None), None);
     }
 
+    /// Раньше из-за одной такой просьбы останавливался весь перевод.
+    #[test]
+    fn hints_are_dropped_until_the_question_fits() {
+        let long = |name: &str| name.repeat(100);
+        let request = LineRequest {
+            examples: vec![(long("a"), long("б")); 8],
+            before: (0..4)
+                .map(|number| Previous {
+                    source: format!("{number}{}", long("c")),
+                    translation: None,
+                })
+                .collect(),
+            lines: vec![long("d")],
+            ..LineRequest::default()
+        };
+        let fit = |room| fit(&request, &|text| largest_size(text) <= room);
+        assert_eq!(fit(5000), Some(question(&request)));
+        let no_examples = fit(700).expect("помещается");
+        assert!(!no_examples.contains("aaa") && no_examples.contains("0ccc"));
+        let bare = fit(300).expect("помещается");
+        assert!(!bare.contains("0ccc") && bare.contains("3ccc") && bare.contains("ddd"));
+        assert_eq!(fit(50), None);
+        assert_eq!(largest_size("aяあ"), 5);
+    }
+
     #[test]
     fn question_shows_everything_that_is_known() {
         let text = question(&LineRequest {
+            language: Language::English,
             game: "Tamer Vale".to_owned(),
             hero: Some(Gender::Man),
             characters: vec![Character {

@@ -215,7 +215,7 @@ test("новое слово показывает строки, которые е
 
   fireEvent.click(await screen.findByRole("button", { name: "Словарь" }));
   expect(await screen.findByText("не переводится")).toBeTruthy();
-  fireEvent.change(screen.getByRole("textbox", { name: "На английском" }), {
+  fireEvent.change(screen.getByRole("textbox", { name: "В оригинале" }), {
     target: { value: "Potion" },
   });
   fireEvent.change(screen.getByRole("textbox", { name: "На русском" }), {

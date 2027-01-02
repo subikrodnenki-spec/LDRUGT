@@ -278,8 +278,8 @@ export function Localization({
         )}
         {canFinish && (
           <p>
-            В переводе другого игрока нет {count(untranslated, "строки", "строк", "строк")} вашей игры: они остались на
-            английском.{" "}
+            В переводе другого игрока нет {count(untranslated, "строки", "строк", "строк")} вашей игры: они остались без
+            перевода.{" "}
             {modelError === null
               ? "Нажмите «Перевести остальное», и их переведёт программа."
               : "Чтобы программа перевела их сама, скачайте модель перевода."}
@@ -366,7 +366,7 @@ function SharedPlan({ shared, button, withoutModel, usesMod }: SharedPlanProps) 
   const rest = usesMod
     ? "Остальное переведёт программа, часть прямо во время игры."
     : withoutModel
-      ? "Остальные строки останутся на английском: модели перевода на компьютере нет."
+      ? "Остальные строки останутся без перевода: модели перевода на компьютере нет."
       : "Остальные строки переведёт программа.";
   return (
     <p role="status">
@@ -507,7 +507,7 @@ function SummaryText({ summary, usesMod }: { summary: Summary; usesMod: boolean 
       {summary.left > 0 &&
         (usesMod
           ? ` Ещё ${number(summary.left)} переведутся во время игры.`
-          : ` Осталось на английском: ${number(summary.left)}.`)}
+          : ` Осталось без перевода: ${number(summary.left)}.`)}
     </p>
   );
 }
@@ -518,7 +518,7 @@ function ChangesText({ changes }: { changes: Changes }) {
       После обновления игры новых строк: {number(changes.added)}, изменённых:{" "}
       {number(changes.changed)}, удалённых: {number(changes.removed)}, прежних: {number(changes.same)}.{" "}
       {changes.edited > 0 &&
-        `Строк с вашим переводом, где изменился английский текст: ${number(changes.edited)}. В редакторе они отмечены, прежний перевод записан рядом. `}
+        `Строк с вашим переводом, где изменился текст оригинала: ${number(changes.edited)}. В редакторе они отмечены, прежний перевод записан рядом. `}
     </>
   );
 }

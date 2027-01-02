@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use ugt_core::{
-    BuiltFile, GameFiles, LocalizeError, SourceString, StringId, TextFormat, TextResource,
-    Translations,
+    BuiltFile, GameFiles, LocalizeError, ScriptCounter, SourceString, StringId, TextFormat,
+    TextResource, Translations,
 };
 use ugt_font_engine::{BUNDLED, check, renamed, similar};
 
@@ -14,9 +14,9 @@ use super::archive::Archive;
 use super::bridge::Bridge;
 use super::marshal::Marshal;
 use super::vocab;
-use crate::language::is_translatable;
+use crate::language::{Source, without_codes};
 use crate::localize::{Edit, widths};
-use crate::text::{self, LineLengths, skeleton, visit};
+use crate::text::{self, LineLengths, UNLIMITED, skeleton, visit};
 
 const EXTENSIONS: [&str; 3] = ["rvdata2", "rvdata", "rxdata"];
 
@@ -222,14 +222,21 @@ fn process(
         }
     }
     let mut lengths = LineLengths::default();
+    let mut scripts = ScriptCounter::default();
     for (_, game) in &games {
         for file in &game.files {
             if let Content::Data(data) = &file.content {
-                lengths.measure(&data.to_json());
+                let mut json = data.to_json();
+                lengths.measure(&json);
+                visit(&file.web_name(), &mut json, UNLIMITED, &mut |entry| {
+                    scripts.add(&without_codes(entry.text));
+                    None
+                });
             }
         }
     }
-    let widths = widths(lengths);
+    let source = Source::of(&scripts);
+    let widths = widths(lengths, source);
 
     let mut built = Vec::new();
     for (resource, game) in games {
@@ -239,7 +246,7 @@ fn process(
             let web_name = file.web_name();
             let name = file.name;
             let mut translate = |key: &str, text: &str, context: Option<&str>| {
-                if !is_translatable(text, false) {
+                if !source.is_in(text) {
                     return None;
                 }
                 edit(SourceString {

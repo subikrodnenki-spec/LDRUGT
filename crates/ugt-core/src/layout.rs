@@ -1,6 +1,27 @@
 //! Перенос строк. Во многих играх текст сам не переносится: разработчик
 //! расставляет переносы вручную, и для перевода их нужно расставить заново.
 
+use crate::{Language, is_japanese_letter};
+
+/// Японская буква или знак шириной в две обычные буквы.
+const fn is_wide(c: char) -> bool {
+    is_japanese_letter(c)
+        || matches!(c, '\u{3000}'..='\u{30FF}' | '\u{FF01}'..='\u{FF60}' | '…' | '―')
+}
+
+/// Сколько обычных букв занял бы на экране этот текст без кодов. Японская буква
+/// вдвое шире русской. Широкие знаки в английском тексте («Wow！») считаются как
+/// все: их мало.
+#[must_use]
+pub fn width(text: &str) -> usize {
+    let letters = text.chars().count();
+    if Language::of(text) == Language::Japanese {
+        letters + text.chars().filter(|c| is_wide(*c)).count()
+    } else {
+        letters
+    }
+}
+
 /// Длина видимого текста: управляющие коды вроде `\c[6]` места не занимают,
 /// а вместо `\N[1]` игра подставит имя.
 #[must_use]
@@ -9,7 +30,7 @@ pub fn visible_length(line: &str) -> usize {
     let mut length = 0;
     let mut rest = line;
     while let Some(start) = rest.find('\\') {
-        length += rest[..start].chars().count();
+        length += width(&rest[..start]);
         rest = &rest[start + 1..];
         let code = rest
             .find(|c: char| !c.is_ascii_alphabetic())
@@ -29,7 +50,7 @@ pub fn visible_length(line: &str) -> usize {
                 .unwrap_or("");
         }
     }
-    length + rest.chars().count()
+    length + width(rest)
 }
 
 /// Расставляет переносы так, чтобы строки были не длиннее `limit`. Переносы,
@@ -97,11 +118,17 @@ pub fn join<'a>(lines: impl IntoIterator<Item = &'a str>, limit: usize) -> Strin
     let mut previous_length = None;
     for line in lines {
         if let Some(length) = previous_length {
-            let continues = line.chars().next().is_some_and(char::is_lowercase);
-            let full = length * 10 >= limit * 6;
+            let is_japanese = Language::of(line) == Language::Japanese
+                && text.chars().next_back().is_some_and(is_wide);
+            let continues = line.chars().next().is_some_and(char::is_lowercase)
+                || (is_japanese && goes_on(&text));
+            let full = length * 10 >= limit * 6 && !(is_japanese && has_ended(&text));
             if (continues || full) && length > 0 && !line.is_empty() {
                 text.truncate(text.trim_end_matches(' ').len());
-                text.push(' ');
+                // В японском пробелов между словами нет.
+                if !is_japanese {
+                    text.push(' ');
+                }
                 text.push_str(line.trim_start_matches(' '));
             } else {
                 text.push('\n');
@@ -113,6 +140,20 @@ pub fn join<'a>(lines: impl IntoIterator<Item = &'a str>, limit: usize) -> Strin
         previous_length = Some(visible_length(line));
     }
     text
+}
+
+/// Продолжается ли японский текст на следующей строке: она кончилась знаком
+/// препинания или частицей, на которой фраза не заканчивается. Короткие фразы
+/// писали на разных строках только ради красоты, окно разобьёт их заново.
+fn goes_on(text: &str) -> bool {
+    text.ends_with([
+        '、', 'は', 'が', 'を', 'に', 'で', 'と', 'も', 'の', 'へ', 'て', '。', '！', '？', '…',
+    ])
+}
+
+/// После имени и закрытой кавычки всегда новая строка.
+fn has_ended(text: &str) -> bool {
+    text.ends_with(['」', '』', '】', '♪', '）'])
 }
 
 /// Ширина окна, найденная по длинам строк игры: почти самая длинная, чтобы
@@ -168,6 +209,21 @@ mod tests {
         );
         assert_eq!(join(["Yes", "and no"], 40), "Yes and no");
         assert_eq!(join(["Title", "Text"], 40), "Title\nText");
+    }
+
+    #[test]
+    fn japanese_letters_are_twice_as_wide_and_need_no_spaces() {
+        assert_eq!(visible_length("\\c[2]勇者\\c[0]よ！"), 8);
+        assert_eq!(visible_length("Wow！"), 4);
+        assert_eq!(
+            join(["この城には、", "誰もいない。"], 50),
+            "この城には、誰もいない。"
+        );
+        assert_eq!(join(["【王様】", "よく来た。"], 50), "【王様】\nよく来た。");
+        assert_eq!(
+            join(["夜になった。", "「寝よう」", "彼は言った"], 14),
+            "夜になった。「寝よう」\n彼は言った"
+        );
     }
 
     #[test]

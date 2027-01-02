@@ -14,8 +14,8 @@ use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 use ugt_core::{
-    ALREADY_RUSSIAN, Engine, EngineAdapter, EngineFindings, InspectError, NO_ENGLISH, Script,
-    ScriptCounter, TextFormat, is_english, is_other_latin_language, is_russian,
+    ALREADY_RUSSIAN, Engine, EngineAdapter, EngineFindings, InspectError, Language, NO_ENGLISH,
+    Script, ScriptCounter, TextFormat, is_english, is_other_latin_language, is_russian,
 };
 
 use crate::language::without_codes;
@@ -142,6 +142,17 @@ fn inspect_web_version(
                 findings.blocker = Some(no_english(&plugins_source));
             }
             findings.languages.push(language);
+        }
+        Some(Script::Asian) if scripts.reads_japanese() => {
+            findings
+                .languages
+                .push(Language::Japanese.code().to_owned());
+            findings.caution = language_table::language_plugin(&plugins_source).map(|plugin| {
+                format!(
+                    "Языки в этой игре переключает дополнение «{plugin}». Перевод встанет на место \
+                     японского текста, поэтому в настройках игры выберите японский язык."
+                )
+            });
         }
         Some(Script::Asian) => {
             findings.languages.extend(locale);

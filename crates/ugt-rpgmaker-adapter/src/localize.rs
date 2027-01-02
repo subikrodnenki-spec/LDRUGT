@@ -5,17 +5,17 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use ugt_core::{
-    BuiltFile, GameFiles, LocalizeError, SourceString, StringId, TextAdapter, TextFormat,
-    TextResource, Translations, is_english,
+    BuiltFile, GameFiles, LocalizeError, ScriptCounter, SourceString, StringId, TextAdapter,
+    TextFormat, TextResource, Translations, is_english,
 };
 
 use crate::RpgMakerAdapter;
-use crate::language::is_translatable;
+use crate::language::{Source, without_codes};
 use crate::language_table::{Cell, LanguageTable, Substitutes};
 use crate::lcf;
 use crate::message_table::MessageTable;
 use crate::ruby;
-use crate::text::{KINDS, LineLengths, Widths, skeleton, visit};
+use crate::text::{KINDS, LineLengths, UNLIMITED, Widths, skeleton, visit};
 use ugt_core::layout::{join, typical_width, visible_length, wrap};
 
 /// Ширина окон стандартной игры, если по тексту её не определить.
@@ -138,8 +138,9 @@ fn english(languages: impl IntoIterator<Item = String>) -> Option<String> {
 pub type Edit<'a> = dyn FnMut(SourceString) -> Option<String> + 'a;
 
 /// Ширина окон, найденная по тексту игры.
-pub fn widths(lengths: LineLengths) -> Widths {
+pub fn widths(lengths: LineLengths, source: Source) -> Widths {
     Widths {
+        is_japanese: source == Source::Japanese,
         message: typical_width(lengths.message, MESSAGE_WIDTH),
         message_with_face: typical_width(lengths.message_with_face, FACE_MESSAGE_WIDTH),
         description: typical_width(lengths.description, DESCRIPTION_WIDTH),
@@ -209,11 +210,23 @@ fn process(
 
     let mut lengths = LineLengths::default();
     data.iter().for_each(|(_, json)| lengths.measure(json));
-    let widths = widths(lengths);
+    let source = if has_table {
+        Source::EnglishAmongOthers
+    } else {
+        let mut scripts = ScriptCounter::default();
+        for (resource, json) in &mut data {
+            visit(file_name(resource), json, UNLIMITED, &mut |entry| {
+                scripts.add(&without_codes(entry.text));
+                None
+            });
+        }
+        Source::of(&scripts)
+    };
+    let widths = widths(lengths, source);
     for (resource, mut json) in data {
         let mut changed = false;
         visit(file_name(resource), &mut json, widths, &mut |entry| {
-            if !is_translatable(entry.text, has_table) {
+            if !source.is_in(entry.text) {
                 return None;
             }
             let translation = edit(SourceString {
@@ -258,7 +271,7 @@ fn process_cells(path: &str, cells: &[Cell], edit: &mut Edit<'_>) -> HashMap<Str
             width
         };
         let text = join(text.split('\n'), width);
-        if !is_translatable(&text, false) {
+        if !Source::English.is_in(&text) {
             continue;
         }
         let translation = edit(SourceString {

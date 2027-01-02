@@ -15,6 +15,8 @@ use crate::games::{backend, find_game, insert_version, latest_version, path_text
 use crate::review::{origin, status};
 use crate::{shared, versions};
 
+/// Отметка в базе одна на все языки оригинала: японская строка отличается от
+/// английской самим текстом, поэтому спутать их переводы нельзя.
 pub const SOURCE_LANG: &str = "en";
 pub const TARGET_LANG: &str = "ru";
 
